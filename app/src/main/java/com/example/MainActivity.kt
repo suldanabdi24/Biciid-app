@@ -200,6 +200,7 @@ private fun BiciidMainApp(viewModel: LearningViewModel) {
     val ttsStatus by viewModel.ttsStatus.collectAsStateWithLifecycle()
     val activeLocaleLabel by viewModel.activeLocaleLabel.collectAsStateWithLifecycle()
     val speakingId by viewModel.speakingId.collectAsStateWithLifecycle()
+    val lastTtsError by viewModel.lastTtsError.collectAsStateWithLifecycle()
     val snackbarMsg by viewModel.snackbarMessage.collectAsStateWithLifecycle()
     val breakdownPhrase by viewModel.selectedBreakdownPhrase.collectAsStateWithLifecycle()
 
@@ -423,6 +424,7 @@ private fun BiciidMainApp(viewModel: LearningViewModel) {
                                     state = state,
                                     ttsStatus = ttsStatus,
                                     activeLocaleLabel = activeLocaleLabel,
+                                    lastTtsError = lastTtsError,
                                     onThemeModeChange = { viewModel.updateThemeMode(it) },
                                     onAccentPaletteChange = { viewModel.updateAccentPalette(it) },
                                     onToggleTashkeel = { viewModel.setShowTashkeel(it) },

@@ -42,6 +42,7 @@ class LearningViewModel(application: Application) : AndroidViewModel(application
     val ttsStatus: StateFlow<TtsStatus> = ttsController.status
     val activeLocaleLabel: StateFlow<String> = ttsController.activeLocaleLabel
     val speakingId: StateFlow<String?> = ttsController.speakingId
+    val lastTtsError: StateFlow<String?> = ttsController.lastErrorDetail
 
     private val _snackbarMessage = MutableStateFlow<String?>(null)
     val snackbarMessage: StateFlow<String?> = _snackbarMessage.asStateFlow()

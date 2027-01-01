@@ -1,5 +1,8 @@
 package com.example.ui.screens
 
+import android.content.Intent
+import android.provider.Settings
+import android.speech.tts.TextToSpeech
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -21,9 +24,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.Tune
@@ -52,6 +57,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -78,6 +84,7 @@ fun SettingsScreen(
     state: UserProgressState,
     ttsStatus: TtsStatus,
     activeLocaleLabel: String,
+    lastTtsError: String? = null,
     onThemeModeChange: (ThemeMode) -> Unit,
     onAccentPaletteChange: (AccentPalette) -> Unit,
     onToggleTashkeel: (Boolean) -> Unit,
@@ -93,6 +100,7 @@ fun SettingsScreen(
     onResetProgress: () -> Unit
 ) {
     val baro = LocalBaroColors.current
+    val context = LocalContext.current
     val prefs = state.preferences
     var showResetDialog by rememberSaveable { mutableStateOf(false) }
 
@@ -254,12 +262,22 @@ fun SettingsScreen(
                         color = if (ttsStatus == TtsStatus.READY) baro.successContainer else baro.goldContainer,
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text(
-                            text = statusText,
-                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                            color = if (ttsStatus == TtsStatus.READY) baro.success else baro.onGoldContainer,
-                            modifier = Modifier.padding(12.dp)
-                        )
+                        Column(modifier = Modifier.padding(12.dp)) {
+                            Text(
+                                text = statusText,
+                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                                color = if (ttsStatus == TtsStatus.READY) baro.success else baro.onGoldContainer
+                            )
+                            if (!lastTtsError.isNullOrBlank()) {
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    text = "Faahfaahin: $lastTtsError",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.testTag("tts_error_detail")
+                                )
+                            }
+                        }
                     }
 
                     Spacer(Modifier.height(12.dp))
@@ -299,6 +317,59 @@ fun SettingsScreen(
                         )
                         Spacer(Modifier.width(8.dp))
                         Text("Tijaabi Codka Tripoli")
+                    }
+
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                val installIntent = Intent(TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA)
+                                runCatching { context.startActivity(installIntent) }
+                                    .onFailure {
+                                        runCatching {
+                                            context.startActivity(Intent("com.android.settings.TTS_SETTINGS"))
+                                        }.onFailure {
+                                            runCatching { context.startActivity(Intent(Settings.ACTION_SETTINGS)) }
+                                        }
+                                    }
+                            },
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("install_arabic_voice_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Download,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text("Soo deji Codka", maxLines = 1)
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                runCatching {
+                                    context.startActivity(Intent("com.android.settings.TTS_SETTINGS"))
+                                }.onFailure {
+                                    runCatching { context.startActivity(Intent(Settings.ACTION_SETTINGS)) }
+                                }
+                            },
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("open_tts_settings_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Settings,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text("Dejinta Codka", maxLines = 1)
+                        }
                     }
                 }
             }

@@ -2,9 +2,12 @@ package com.example.controller
 
 import android.content.Context
 import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
 import android.media.MediaPlayer
 import android.media.PlaybackParams
 import android.net.ConnectivityManager
+import android.net.Network
 import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.Bundle
@@ -17,20 +20,18 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.io.FileOutputStream
-import java.net.URL
-import java.net.URLEncoder
-import java.security.MessageDigest
+import java.io.FileInputStream
 import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
-import javax.net.ssl.HttpsURLConnection
+import kotlin.math.abs
 
 enum class TtsStatus {
     INITIALIZING,
@@ -50,26 +51,41 @@ private data class SpeechRequest(
 
 /**
  * Hybrid Arabic Pronunciation Reader:
- * 1. Uses on-device Arabic TTS (preferring ar-LY → ar-TN → ar-DZ → ar-MA → ar-EG → ar-SA → ar,
- *    local voices first and network voices when online).
- * 2. Automatically falls back to HTTPS online Arabic audio playback (cached locally in
- *    cacheDir/tts_cache/ for future offline replay) whenever device TTS is missing, uninitialized,
- *    or errors out at runtime.
+ * 1. Inspects the default TTS engine — and falls back to Google Speech Services
+ *    (`com.google.android.tts`) if the default engine has no *installed* Arabic voice.
+ * 2. Strictly excludes voices marked `KEY_FEATURE_NOT_INSTALLED` so Android never
+ *    returns SUCCESS with silent audio.
+ * 3. Adds a 2.2s `onStart` watchdog on device TTS: if the engine hangs silently or
+ *    errors out, it seamlessly falls back to cached/HTTPS online Arabic audio.
+ * 4. Requests AudioFocus, checks muted media volume, plays via FileDescriptor,
+ *    and calls MediaPlayer.start() before applying PlaybackParams speed changes.
  */
 class TtsController(context: Context) : TextToSpeech.OnInitListener {
 
     private val appContext = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val audioManager = appContext.getSystemService(AudioManager::class.java)
+    private val connectivityManager = appContext.getSystemService(ConnectivityManager::class.java)
 
     private var tts: TextToSpeech? = null
+    private var triedGoogleEngineFallback = false
     private var mediaPlayer: MediaPlayer? = null
     private var onlineJob: Job? = null
+    private var ttsWatchdogJob: Job? = null
+    private var focusRequest: AudioFocusRequest? = null
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
 
     @Volatile
     private var hasDeviceArabicVoice = false
 
     @Volatile
     private var deviceVoiceUsesNetwork = false
+
+    @Volatile
+    private var deviceVoiceLabel: String? = null
+
+    @Volatile
+    private var activeTtsUtteranceId: String? = null
 
     private val utteranceRequests = ConcurrentHashMap<String, SpeechRequest>()
 
@@ -82,10 +98,24 @@ class TtsController(context: Context) : TextToSpeech.OnInitListener {
     private val _speakingId = MutableStateFlow<String?>(null)
     val speakingId: StateFlow<String?> = _speakingId.asStateFlow()
 
+    private val _lastErrorDetail = MutableStateFlow<String?>(null)
+    val lastErrorDetail: StateFlow<String?> = _lastErrorDetail.asStateFlow()
+
     private val ttsCacheDir: File
         get() = File(appContext.cacheDir, "tts_cache").apply { mkdirs() }
 
+    private val preferredLocales = listOf(
+        "ar-LY" to "Arabic (Libya)",
+        "ar-TN" to "Arabic (Tunisia)",
+        "ar-DZ" to "Arabic (Algeria)",
+        "ar-MA" to "Arabic (Morocco)",
+        "ar-EG" to "Arabic (Egypt)",
+        "ar-SA" to "Arabic (Standard)",
+        "ar" to "Arabic"
+    )
+
     init {
+        registerNetworkCallback()
         try {
             tts = TextToSpeech(appContext, this)
         } catch (_: Exception) {
@@ -93,84 +123,167 @@ class TtsController(context: Context) : TextToSpeech.OnInitListener {
         }
     }
 
+    private fun registerNetworkCallback() {
+        val cm = connectivityManager ?: return
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                scope.launch {
+                    if (!hasDeviceArabicVoice || deviceVoiceUsesNetwork) {
+                        _activeLocaleLabel.value = deviceVoiceLabel?.let { "$it (Online)" } ?: "Arabic (Online Voice)"
+                        _status.value = TtsStatus.READY
+                    }
+                }
+            }
+
+            override fun onLost(network: Network) {
+                scope.launch {
+                    if (!hasDeviceArabicVoice && !isOnline()) {
+                        _activeLocaleLabel.value = "No Arabic voice installed (Offline)"
+                        _status.value = TtsStatus.MISSING_ARABIC_VOICE
+                    }
+                }
+            }
+        }
+        runCatching {
+            cm.registerDefaultNetworkCallback(callback)
+            networkCallback = callback
+        }
+    }
+
     override fun onInit(initStatus: Int) {
         val engine = tts
         if (initStatus != TextToSpeech.SUCCESS || engine == null) {
+            if (tryBindGoogleTtsEngine()) return
             hasDeviceArabicVoice = false
             updateFallbackReadiness("Voice engine unavailable")
             return
         }
 
         engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-            override fun onStart(utteranceId: String?) = Unit
+            override fun onStart(utteranceId: String?) {
+                if (utteranceId != null && utteranceId == activeTtsUtteranceId) {
+                    ttsWatchdogJob?.cancel()
+                    ttsWatchdogJob = null
+                    _lastErrorDetail.value = null
+                }
+            }
 
             override fun onDone(utteranceId: String?) {
                 if (utteranceId != null) utteranceRequests.remove(utteranceId)
-                _speakingId.value = null
+                if (utteranceId == activeTtsUtteranceId) {
+                    ttsWatchdogJob?.cancel()
+                    ttsWatchdogJob = null
+                    activeTtsUtteranceId = null
+                    abandonAudioFocus()
+                    _speakingId.value = null
+                }
             }
 
             @Deprecated("Deprecated in Java")
             override fun onError(utteranceId: String?) {
-                handleTtsError(utteranceId)
+                handleTtsError(utteranceId, "TTS error")
             }
 
             override fun onError(utteranceId: String?, errorCode: Int) {
-                handleTtsError(utteranceId)
+                handleTtsError(utteranceId, "TTS error code $errorCode")
             }
         })
 
-        val preferredLocales = listOf(
-            "ar-LY" to "Arabic (Libya)",
-            "ar-TN" to "Arabic (Tunisia)",
-            "ar-DZ" to "Arabic (Algeria)",
-            "ar-MA" to "Arabic (Morocco)",
-            "ar-EG" to "Arabic (Egypt)",
-            "ar-SA" to "Arabic (Standard)",
-            "ar" to "Arabic"
-        )
+        val voicesResult = configureInstalledArabicVoice(engine)
+        if (voicesResult) {
+            return
+        }
 
-        // First inspect installed/network voices directly (works even when isLanguageAvailable lies).
-        val chosenVoice: Pair<Voice, String>? = runCatching {
-            val arabicVoices = engine.voices
+        // If default engine (e.g., Samsung/Xiaomi/Pico) lacks an installed Arabic voice,
+        // try Google Speech Services before falling back to HTTPS online audio.
+        if (tryBindGoogleTtsEngine()) return
+
+        hasDeviceArabicVoice = false
+        deviceVoiceLabel = null
+        updateFallbackReadiness("No Arabic voice installed")
+    }
+
+    private fun tryBindGoogleTtsEngine(): Boolean {
+        if (triedGoogleEngineFallback) return false
+        val currentDefault = runCatching { tts?.defaultEngine }.getOrNull()
+        if (currentDefault == GOOGLE_TTS_PACKAGE) return false
+        triedGoogleEngineFallback = true
+        return try {
+            val previous = tts
+            tts = TextToSpeech(appContext, this, GOOGLE_TTS_PACKAGE)
+            runCatching { previous?.shutdown() }
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun configureInstalledArabicVoice(engine: TextToSpeech): Boolean {
+        val arabicVoices = runCatching {
+            engine.voices
                 ?.filter { it.locale.language.equals("ar", ignoreCase = true) }
                 .orEmpty()
-            pickBestVoice(arabicVoices, preferredLocales, allowNetwork = isOnline())
-                ?: pickBestVoice(arabicVoices, preferredLocales, allowNetwork = true)
-        }.getOrNull()
+        }.getOrDefault(emptyList())
+
+        // CRITICAL: exclude voices flagged KEY_FEATURE_NOT_INSTALLED — Android returns SUCCESS
+        // from engine.speak() for uninstalled voices and then plays total silence!
+        val installedVoices = arabicVoices.filterNot { isVoiceNotInstalled(it) }
+
+        val chosenLocal = pickBestVoice(installedVoices, allowNetwork = false)
+        val chosenNetwork = if (chosenLocal == null && isOnline()) {
+            pickBestVoice(installedVoices, allowNetwork = true)
+        } else {
+            null
+        }
+        val chosenVoice = chosenLocal ?: chosenNetwork
 
         if (chosenVoice != null) {
             val (voice, label) = chosenVoice
-            val setResult = runCatching { engine.voice = voice }.isSuccess
+            val setResult = runCatching { engine.setVoice(voice) }
+                .getOrDefault(TextToSpeech.ERROR) == TextToSpeech.SUCCESS
             if (setResult) {
                 hasDeviceArabicVoice = true
                 deviceVoiceUsesNetwork = voice.isNetworkConnectionRequired
+                deviceVoiceLabel = label
                 _activeLocaleLabel.value = if (deviceVoiceUsesNetwork) "$label (Online)" else label
                 _status.value = TtsStatus.READY
-                return
+                return true
             }
         }
 
-        // Legacy fallback using isLanguageAvailable
-        for ((tag, label) in preferredLocales) {
-            val locale = Locale.forLanguageTag(tag)
-            val result = runCatching { engine.isLanguageAvailable(locale) }.getOrDefault(TextToSpeech.LANG_NOT_SUPPORTED)
-            if (result >= TextToSpeech.LANG_AVAILABLE) {
-                engine.language = locale
-                hasDeviceArabicVoice = true
-                deviceVoiceUsesNetwork = false
-                _activeLocaleLabel.value = label
-                _status.value = TtsStatus.READY
-                return
+        // Legacy fallback ONLY when engine.voices didn't expose usable voice entries AND
+        // isLanguageAvailable reports LANG_COUNTRY_VAR_AVAILABLE/LANG_COUNTRY_AVAILABLE/LANG_AVAILABLE
+        // (never LANG_MISSING_DATA or LANG_NOT_SUPPORTED).
+        if (arabicVoices.isEmpty()) {
+            for ((tag, label) in preferredLocales) {
+                val locale = Locale.forLanguageTag(tag)
+                val result = runCatching { engine.isLanguageAvailable(locale) }
+                    .getOrDefault(TextToSpeech.LANG_NOT_SUPPORTED)
+                if (result >= TextToSpeech.LANG_AVAILABLE) {
+                    val status = runCatching { engine.setLanguage(locale) }
+                        .getOrDefault(TextToSpeech.LANG_NOT_SUPPORTED)
+                    if (status >= TextToSpeech.LANG_AVAILABLE) {
+                        hasDeviceArabicVoice = true
+                        deviceVoiceUsesNetwork = false
+                        deviceVoiceLabel = label
+                        _activeLocaleLabel.value = label
+                        _status.value = TtsStatus.READY
+                        return true
+                    }
+                }
             }
         }
 
-        hasDeviceArabicVoice = false
-        updateFallbackReadiness("No Arabic voice installed")
+        return false
+    }
+
+    private fun isVoiceNotInstalled(voice: Voice): Boolean {
+        val features = voice.features ?: return false
+        return features.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED)
     }
 
     private fun pickBestVoice(
         voices: List<Voice>,
-        preferredLocales: List<Pair<String, String>>,
         allowNetwork: Boolean
     ): Pair<Voice, String>? {
         if (voices.isEmpty()) return null
@@ -202,14 +315,20 @@ class TtsController(context: Context) : TextToSpeech.OnInitListener {
         }
     }
 
-    private fun handleTtsError(utteranceId: String?) {
+    private fun handleTtsError(utteranceId: String?, reason: String) {
         val req = utteranceId?.let { utteranceRequests.remove(it) }
+        if (utteranceId == activeTtsUtteranceId) {
+            ttsWatchdogJob?.cancel()
+            ttsWatchdogJob = null
+            activeTtsUtteranceId = null
+        }
         if (req != null) {
-            // Seamlessly fall back to cached or HTTPS Arabic audio on the main coroutine scope.
+            _lastErrorDetail.value = reason
             scope.launch {
                 playOnlineOrCachedArabic(req)
             }
         } else {
+            abandonAudioFocus()
             _speakingId.value = null
         }
     }
@@ -226,6 +345,13 @@ class TtsController(context: Context) : TextToSpeech.OnInitListener {
         if (cleanText.isEmpty()) return false
 
         stopInternal()
+        _lastErrorDetail.value = null
+
+        val isMediaMuted = isMediaVolumeMuted()
+        if (isMediaMuted) {
+            _lastErrorDetail.value = "Media volume is 0"
+            onErrorMessage?.invoke("Codka Media-ga taleefankaaga wuu dansan yahay (0%) — kor u qaad volume-ka.")
+        }
 
         val request = SpeechRequest(
             text = cleanText,
@@ -243,45 +369,56 @@ class TtsController(context: Context) : TextToSpeech.OnInitListener {
 
         if (canTryDeviceTts) {
             val finalRate = if (slowMode) (request.speechRate * 0.65f).coerceAtLeast(0.45f) else request.speechRate
-            engine!!.setSpeechRate(finalRate.coerceIn(0.45f, 1.4f))
-            engine.setPitch(request.pitch)
+            runCatching {
+                engine!!.setSpeechRate(finalRate.coerceIn(0.45f, 1.4f))
+                engine.setPitch(request.pitch)
+            }
 
             val uid = "${utteranceKey}_${UUID.randomUUID()}"
             utteranceRequests[uid] = request
+            activeTtsUtteranceId = uid
             _speakingId.value = utteranceKey
+            requestAudioFocus()
 
             val params = Bundle().apply {
-                if (isOnline()) {
+                putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1.0f)
+                if (deviceVoiceUsesNetwork && isOnline()) {
                     putString(TextToSpeech.Engine.KEY_FEATURE_NETWORK_SYNTHESIS, "true")
                 }
             }
             val res = runCatching {
-                engine.speak(cleanText, TextToSpeech.QUEUE_FLUSH, params, uid)
+                engine!!.speak(cleanText, TextToSpeech.QUEUE_FLUSH, params, uid)
             }.getOrDefault(TextToSpeech.ERROR)
 
             if (res != TextToSpeech.ERROR) {
+                startTtsWatchdog(uid, request)
                 return true
             }
             utteranceRequests.remove(uid)
+            activeTtsUtteranceId = null
+            abandonAudioFocus()
         }
 
-        // Fall back to cached MP3 or HTTPS online Arabic reader
-        val cached = cacheFileFor(cleanText)
-        if (cached.isFile && cached.length() > 0L) {
-            _status.value = TtsStatus.READY
-            playOnlineOrCachedArabic(request)
-            return true
-        }
-        if (isOnline()) {
-            _activeLocaleLabel.value = "Arabic (Online Voice)"
-            _status.value = TtsStatus.READY
-            playOnlineOrCachedArabic(request)
-            return true
-        }
+        // Fall back directly to cached clip or HTTPS online Arabic audio.
+        // Do NOT hard-block on ConnectivityManager — let the HTTPS call report real errors if offline.
+        playOnlineOrCachedArabic(request)
+        return true
+    }
 
-        _speakingId.value = null
-        onErrorMessage?.invoke("Codka Carabiga offline kuma jiro — internet-ka shid si aad toos u maqasho.")
-        return false
+    private fun startTtsWatchdog(uid: String, request: SpeechRequest) {
+        ttsWatchdogJob?.cancel()
+        ttsWatchdogJob = scope.launch {
+            delay(TTS_START_TIMEOUT_MS)
+            if (activeTtsUtteranceId == uid) {
+                // Device TTS accepted speak() but never started audio — switch to online fallback.
+                utteranceRequests.remove(uid)
+                activeTtsUtteranceId = null
+                runCatching { tts?.stop() }
+                abandonAudioFocus()
+                _lastErrorDetail.value = "Device TTS timed out"
+                playOnlineOrCachedArabic(request)
+            }
+        }
     }
 
     private fun playOnlineOrCachedArabic(request: SpeechRequest) {
@@ -290,106 +427,48 @@ class TtsController(context: Context) : TextToSpeech.OnInitListener {
 
         onlineJob = scope.launch {
             try {
-                val audioFile = withContext(Dispatchers.IO) {
-                    val target = cacheFileFor(request.text)
-                    if (target.isFile && target.length() > 0L) {
-                        target.setLastModified(System.currentTimeMillis())
-                        return@withContext target
-                    }
-                    if (!isOnline()) return@withContext null
-                    downloadOnlineArabicAudio(request.text, target)
+                val result = withContext(Dispatchers.IO) {
+                    OnlineArabicAudioFetcher.fetchOrGetCached(ttsCacheDir, request.text)
                 }
 
-                if (audioFile == null || !audioFile.isFile || audioFile.length() == 0L) {
-                    _speakingId.value = null
-                    val msg = if (isOnline()) {
-                        "Codka Carabiga online hadda lama heli karo. Mar kale isku day."
-                    } else {
-                        "Internet-ka shid si aad u maqasho codka Carabiga."
+                when (result) {
+                    is AudioFetchResult.Success -> {
+                        _lastErrorDetail.value = null
+                        _activeLocaleLabel.value = result.sourceLabel
+                        _status.value = TtsStatus.READY
+                        playAudioFile(result.file, request)
                     }
-                    request.onErrorMessage?.invoke(msg)
-                    return@launch
+                    is AudioFetchResult.Failure -> {
+                        _lastErrorDetail.value = result.reason
+                        _speakingId.value = null
+                        if (!isOnline()) {
+                            _status.value = TtsStatus.MISSING_ARABIC_VOICE
+                            _activeLocaleLabel.value = "No Arabic voice installed (Offline)"
+                        }
+                        request.onErrorMessage?.invoke(result.userMessage)
+                    }
                 }
-
-                _activeLocaleLabel.value = "Arabic (Online Voice)"
-                _status.value = TtsStatus.READY
-                playAudioFile(audioFile, request)
             } catch (ce: CancellationException) {
                 throw ce
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                _lastErrorDetail.value = "${e.javaClass.simpleName}: ${e.message.orEmpty()}".take(80)
                 _speakingId.value = null
                 request.onErrorMessage?.invoke("Khalad baa ka dhacay akhrinta codka Carabiga.")
             }
         }
     }
 
-    private fun downloadOnlineArabicAudio(text: String, destFile: File): File? {
-        val clipped = text.take(180)
-        val encoded = URLEncoder.encode(clipped, "UTF-8")
-        val urlStr = "https://translate.googleapis.com/translate_tts?ie=UTF-8&client=tw-ob&tl=ar&q=$encoded"
-        val tmpFile = File(ttsCacheDir, "${destFile.name}.part")
-        tmpFile.delete()
-
-        val conn = (URL(urlStr).openConnection() as? HttpsURLConnection) ?: return null
-        return try {
-            conn.connectTimeout = 8_000
-            conn.readTimeout = 12_000
-            conn.instanceFollowRedirects = true
-            conn.setRequestProperty(
-                "User-Agent",
-                "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Mobile Safari/537.36"
-            )
-            conn.setRequestProperty("Accept", "audio/mpeg, audio/*;q=0.9")
-
-            if (conn.responseCode !in 200..299) return null
-            val contentType = conn.contentType.orEmpty().lowercase(Locale.ROOT)
-            if (contentType.isNotBlank() && !contentType.contains("audio") && !contentType.contains("octet-stream")) {
-                return null
-            }
-
-            conn.inputStream.use { input ->
-                FileOutputStream(tmpFile).use { output ->
-                    val buffer = ByteArray(8 * 1024)
-                    var total = 0L
-                    while (true) {
-                        val read = input.read(buffer)
-                        if (read < 0) break
-                        total += read
-                        if (total > MAX_AUDIO_BYTES) return null
-                        output.write(buffer, 0, read)
-                    }
-                    output.flush()
-                }
-            }
-
-            if (tmpFile.length() < 256L) {
-                tmpFile.delete()
-                return null
-            }
-            if (!tmpFile.renameTo(destFile)) {
-                tmpFile.copyTo(destFile, overwrite = true)
-                tmpFile.delete()
-            }
-            pruneAudioCacheIfNeeded()
-            destFile
-        } catch (_: Exception) {
-            tmpFile.delete()
-            null
-        } finally {
-            conn.disconnect()
-        }
-    }
-
     private fun playAudioFile(file: File, request: SpeechRequest) {
         releaseMediaPlayer()
         val finalSpeed = if (request.slowMode) {
-            (request.speechRate * 0.68f).coerceIn(0.5f, 1.0f)
+            (request.speechRate * 0.68f).coerceIn(0.55f, 1.0f)
         } else {
-            request.speechRate.coerceIn(0.6f, 1.35f)
+            request.speechRate.coerceIn(0.65f, 1.3f)
         }
 
         val player = MediaPlayer()
         mediaPlayer = player
+        requestAudioFocus()
         player.setAudioAttributes(
             AudioAttributes.Builder()
                 .setUsage(AudioAttributes.USAGE_MEDIA)
@@ -397,59 +476,93 @@ class TtsController(context: Context) : TextToSpeech.OnInitListener {
                 .build()
         )
         player.setOnCompletionListener {
+            abandonAudioFocus()
             _speakingId.value = null
             releaseMediaPlayer()
         }
-        player.setOnErrorListener { _, _, _ ->
+        player.setOnErrorListener { _, what, extra ->
+            _lastErrorDetail.value = "MediaPlayer ($what/$extra)"
+            abandonAudioFocus()
             _speakingId.value = null
             releaseMediaPlayer()
-            request.onErrorMessage?.invoke("Codka lama ciyaari karin.")
+            request.onErrorMessage?.invoke("Codka lama ciyaari karin (err $what).")
             true
         }
         player.setOnPreparedListener { mp ->
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                runCatching {
-                    mp.playbackParams = PlaybackParams().setSpeed(finalSpeed)
+            runCatching {
+                // Start BEFORE adjusting PlaybackParams — avoids silent playback on some OEMs.
+                mp.start()
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && abs(finalSpeed - 1.0f) > 0.06f) {
+                    runCatching {
+                        mp.playbackParams = PlaybackParams().setSpeed(finalSpeed)
+                        if (!mp.isPlaying) mp.start()
+                    }
                 }
+            }.onFailure { e ->
+                _lastErrorDetail.value = "Start failed: ${e.javaClass.simpleName}"
+                abandonAudioFocus()
+                _speakingId.value = null
+                releaseMediaPlayer()
+                request.onErrorMessage?.invoke("Codka lama bilaabi karin.")
             }
-            mp.start()
         }
         try {
-            player.setDataSource(file.absolutePath)
+            FileInputStream(file).use { fis ->
+                player.setDataSource(fis.fd)
+            }
             player.prepareAsync()
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            _lastErrorDetail.value = "DataSource: ${e.javaClass.simpleName}"
+            abandonAudioFocus()
             _speakingId.value = null
             releaseMediaPlayer()
             request.onErrorMessage?.invoke("Faylka codka lama furi karin.")
         }
     }
 
-    private fun cacheFileFor(text: String): File {
-        val hash = MessageDigest.getInstance("SHA-256")
-            .digest(text.toByteArray(Charsets.UTF_8))
-            .joinToString("") { "%02x".format(it) }
-        return File(ttsCacheDir, "$hash.mp3")
+    private fun isMediaVolumeMuted(): Boolean {
+        val am = audioManager ?: return false
+        return runCatching {
+            am.getStreamVolume(AudioManager.STREAM_MUSIC) == 0
+        }.getOrDefault(false)
     }
 
-    private fun pruneAudioCacheIfNeeded() {
+    private fun requestAudioFocus() {
+        val am = audioManager ?: return
         runCatching {
-            val files = ttsCacheDir.listFiles()
-                ?.filter { it.isFile && it.name.endsWith(".mp3") }
-                ?.sortedBy { it.lastModified() }
-                .orEmpty()
-            var totalBytes = files.sumOf { it.length() }
-            var remaining = files.size
-            for (file in files) {
-                if (remaining <= MAX_CACHED_FILES && totalBytes <= MAX_CACHE_BYTES) break
-                totalBytes -= file.length()
-                remaining -= 1
-                file.delete()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val req = focusRequest ?: AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+                    .setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_MEDIA)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                            .build()
+                    )
+                    .setOnAudioFocusChangeListener { }
+                    .build()
+                    .also { focusRequest = it }
+                am.requestAudioFocus(req)
+            } else {
+                @Suppress("DEPRECATION")
+                am.requestAudioFocus(null, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+            }
+        }
+    }
+
+    private fun abandonAudioFocus() {
+        val am = audioManager ?: return
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                focusRequest?.let { am.abandonAudioFocusRequest(it) }
+            } else {
+                @Suppress("DEPRECATION")
+                am.abandonAudioFocus(null)
             }
         }
     }
 
     private fun isOnline(): Boolean {
-        val cm = appContext.getSystemService(ConnectivityManager::class.java) ?: return false
+        val cm = connectivityManager ?: return false
         val network = cm.activeNetwork ?: return false
         val caps = cm.getNetworkCapabilities(network) ?: return false
         return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
@@ -459,17 +572,24 @@ class TtsController(context: Context) : TextToSpeech.OnInitListener {
         val mp = mediaPlayer ?: return
         mediaPlayer = null
         runCatching {
+            if (mp.isPlaying) mp.stop()
+        }
+        runCatching {
             mp.reset()
             mp.release()
         }
     }
 
     private fun stopInternal() {
+        ttsWatchdogJob?.cancel()
+        ttsWatchdogJob = null
+        activeTtsUtteranceId = null
         onlineJob?.cancel()
         onlineJob = null
         utteranceRequests.clear()
         runCatching { tts?.stop() }
         releaseMediaPlayer()
+        abandonAudioFocus()
         _speakingId.value = null
     }
 
@@ -479,14 +599,17 @@ class TtsController(context: Context) : TextToSpeech.OnInitListener {
 
     fun shutdown() {
         stopInternal()
+        networkCallback?.let { cb ->
+            runCatching { connectivityManager?.unregisterNetworkCallback(cb) }
+        }
+        networkCallback = null
         scope.cancel()
         runCatching { tts?.shutdown() }
         tts = null
     }
 
     companion object {
-        private const val MAX_AUDIO_BYTES = 2L * 1024L * 1024L
-        private const val MAX_CACHE_BYTES = 10L * 1024L * 1024L
-        private const val MAX_CACHED_FILES = 120
+        private const val GOOGLE_TTS_PACKAGE = "com.google.android.tts"
+        private const val TTS_START_TIMEOUT_MS = 2_200L
     }
 }
