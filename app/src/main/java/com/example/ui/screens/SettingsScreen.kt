@@ -23,6 +23,7 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.Tune
@@ -62,6 +63,7 @@ import com.example.model.AccentPalette
 import com.example.model.ThemeMode
 import com.example.model.UserProgressState
 import com.example.ui.components.HandDrawnSignature
+import com.example.ui.components.StoreComingSoonRow
 import com.example.ui.theme.AmberPrimaryLight
 import com.example.ui.theme.EmeraldPrimaryLight
 import com.example.ui.theme.LocalBaroColors
@@ -468,6 +470,36 @@ fun SettingsScreen(
                             )
                         }
                     }
+
+                    Spacer(Modifier.height(10.dp))
+
+                    Surface(
+                        shape = MaterialTheme.shapes.medium,
+                        color = baro.successContainer.copy(alpha = 0.7f),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Lock,
+                                contentDescription = "Encrypted storage",
+                                tint = baro.success,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = "Ammaan & Sir ah: Profile-kaaga iyo xusuustaada waxaa lagu ilaaliyaa AES-256-GCM encryption gudaha taleefankaaga (Android Keystore).",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = baro.success
+                            )
+                        }
+                    }
+
+                    Spacer(Modifier.height(10.dp))
+
+                    StoreComingSoonRow()
 
                     HorizontalDivider(
                         color = MaterialTheme.colorScheme.outlineVariant,

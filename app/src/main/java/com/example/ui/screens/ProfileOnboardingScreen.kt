@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -60,6 +61,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -85,8 +87,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
+import com.example.R
 import com.example.model.UserProfile
 import com.example.model.UserProgressState
+import com.example.ui.components.LocalRasterImage
 import com.example.ui.components.ProfileAvatar
 import com.example.ui.theme.LocalBaroColors
 import com.example.ui.theme.calligraphicArabicStyle
@@ -100,6 +104,15 @@ fun ProfileOnboardingScreen(
     initialProfile: UserProfile,
     onComplete: (UserProfile) -> Unit
 ) {
+    var showRegistration by rememberSaveable { mutableStateOf(false) }
+
+    if (!showRegistration) {
+        OnboardingSlidesScreen(onGetIn = { showRegistration = true })
+        return
+    }
+
+    BackHandler { showRegistration = false }
+
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val baro = LocalBaroColors.current
@@ -186,17 +199,23 @@ fun ProfileOnboardingScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Calligraphic Biciid Brand Crest with Arabic letter ب
+            // Generated Calligraphic Arabic B App Icon Crest
             Surface(
                 shape = CircleShape,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(82.dp)
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f),
+                border = BorderStroke(2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+                modifier = Modifier
+                    .size(104.dp)
+                    .testTag("registration_arabic_b_icon")
             ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Text(
-                        text = "ب",
-                        style = calligraphicArabicStyle(sizeSp = 48f),
-                        color = MaterialTheme.colorScheme.onPrimary
+                Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(6.dp)) {
+                    LocalRasterImage(
+                        resId = R.drawable.img_launcher_emblem,
+                        contentDescription = "Biciid generated calligraphic Arabic B emblem",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clip(CircleShape)
                     )
                 }
             }

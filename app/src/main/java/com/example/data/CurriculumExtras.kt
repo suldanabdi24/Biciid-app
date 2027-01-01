@@ -1,5 +1,14 @@
 package com.example.data
 
+import com.example.data.phrases.bank01DailyGreetings
+import com.example.data.phrases.bank02ShoppingMoney
+import com.example.data.phrases.bank03TaxisCity
+import com.example.data.phrases.bank04FoodTeashops
+import com.example.data.phrases.bank05HomeWork
+import com.example.data.phrases.bank06HealthSafety
+import com.example.data.phrases.bank07PeoplePhone
+import com.example.data.phrases.bank08TimeWeatherClothes
+import com.example.data.phrases.bank09VerbsSlang
 import com.example.model.BadgeItem
 import com.example.model.CognatePair
 import com.example.model.DialectContrast
@@ -13,7 +22,22 @@ import com.example.model.SoundRule
 import com.example.model.UserProgressState
 
 object CurriculumRepository {
-    val levels: List<LevelInfo> = tripoliLevels1to3 + tripoliLevels4to5
+    private val bankLessonsByLevel = listOf(
+        bank01DailyGreetings,
+        bank02ShoppingMoney,
+        bank03TaxisCity,
+        bank04FoodTeashops,
+        bank05HomeWork,
+        bank06HealthSafety,
+        bank07PeoplePhone,
+        bank08TimeWeatherClothes,
+        bank09VerbsSlang
+    ).groupBy { it.levelId }
+
+    val levels: List<LevelInfo> = (tripoliLevels1to3 + tripoliLevels4to5).map { level ->
+        val extras = bankLessonsByLevel[level.id].orEmpty()
+        if (extras.isEmpty()) level else level.copy(lessons = (level.lessons + extras).sortedBy { it.order })
+    }
 
     val allLessons = levels.flatMap { it.lessons }
 

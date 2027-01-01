@@ -48,15 +48,15 @@ class ProgressPreferences(context: Context) {
         )
 
         val profile = UserProfile(
-            name = prefs.getString(KEY_PROFILE_NAME, "") ?: "",
-            age = prefs.getString(KEY_PROFILE_AGE, "") ?: "",
-            avatarPath = prefs.getString(KEY_PROFILE_AVATAR_PATH, "") ?: "",
+            name = LocalCryptoHelper.decrypt(prefs.getString(KEY_PROFILE_NAME, "") ?: ""),
+            age = LocalCryptoHelper.decrypt(prefs.getString(KEY_PROFILE_AGE, "") ?: ""),
+            avatarPath = LocalCryptoHelper.decrypt(prefs.getString(KEY_PROFILE_AVATAR_PATH, "") ?: ""),
             avatarVersion = prefs.getLong(KEY_PROFILE_AVATAR_VERSION, 0L),
-            locationLabel = prefs.getString(KEY_PROFILE_LOCATION, "") ?: "",
+            locationLabel = LocalCryptoHelper.decrypt(prefs.getString(KEY_PROFILE_LOCATION, "") ?: ""),
             isOnboarded = prefs.getBoolean(KEY_PROFILE_ONBOARDED, false)
         )
 
-        val customNotes = decodeNotes(prefs.getString(KEY_CUSTOM_NOTES, "") ?: "")
+        val customNotes = decodeNotes(LocalCryptoHelper.decrypt(prefs.getString(KEY_CUSTOM_NOTES, "") ?: ""))
 
         val today = currentEpochDay()
         val lastDay = prefs.getLong(KEY_LAST_DAY, -1L)
@@ -108,13 +108,13 @@ class ProgressPreferences(context: Context) {
             .putFloat(KEY_TTS_PITCH, state.preferences.ttsPitch)
             .putInt(KEY_DAILY_GOAL, state.preferences.dailyGoalPhrases)
             .putBoolean(KEY_FREE_EXPLORE, state.preferences.freeExploreUnlocked)
-            .putString(KEY_PROFILE_NAME, state.profile.name)
-            .putString(KEY_PROFILE_AGE, state.profile.age)
-            .putString(KEY_PROFILE_AVATAR_PATH, state.profile.avatarPath)
+            .putString(KEY_PROFILE_NAME, LocalCryptoHelper.encrypt(state.profile.name))
+            .putString(KEY_PROFILE_AGE, LocalCryptoHelper.encrypt(state.profile.age))
+            .putString(KEY_PROFILE_AVATAR_PATH, LocalCryptoHelper.encrypt(state.profile.avatarPath))
             .putLong(KEY_PROFILE_AVATAR_VERSION, state.profile.avatarVersion)
-            .putString(KEY_PROFILE_LOCATION, state.profile.locationLabel)
+            .putString(KEY_PROFILE_LOCATION, LocalCryptoHelper.encrypt(state.profile.locationLabel))
             .putBoolean(KEY_PROFILE_ONBOARDED, state.profile.isOnboarded)
-            .putString(KEY_CUSTOM_NOTES, encodeNotes(state.customNotes))
+            .putString(KEY_CUSTOM_NOTES, LocalCryptoHelper.encrypt(encodeNotes(state.customNotes)))
             .apply()
     }
 
