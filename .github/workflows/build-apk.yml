@@ -8,12 +8,14 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
-    name: Run Tests & Build Debug APK
+    name: Build APK & Update GitHub Release
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
 
     steps:
       - name: Checkout repository
@@ -67,6 +69,24 @@ jobs:
       - name: Build Debug APK
         run: ./gradlew :app:assembleDebug --no-daemon --stacktrace
 
+      - name: Verify APK and compute SHA-256
+        id: apk_info
+        run: |
+          APK_PATH="app/build/outputs/apk/debug/app-debug.apk"
+          if [ ! -s "$APK_PATH" ]; then
+            echo "::error::Expected APK not found at $APK_PATH"
+            exit 1
+          fi
+          rm -rf release-assets
+          mkdir -p release-assets
+          cp "$APK_PATH" release-assets/Biciid-debug.apk
+          SHA256="$(sha256sum release-assets/Biciid-debug.apk | awk '{print $1}')"
+          echo "${SHA256}  Biciid-debug.apk" > release-assets/Biciid-debug.apk.sha256
+          BUILD_DATE="$(date -u '+%Y-%m-%d %H:%M UTC')"
+          echo "sha256=${SHA256}" >> "$GITHUB_OUTPUT"
+          echo "build_date=${BUILD_DATE}" >> "$GITHUB_OUTPUT"
+          ls -lh release-assets/
+
       - name: Upload Debug APK artifact
         uses: actions/upload-artifact@v4
         with:
@@ -74,3 +94,27 @@ jobs:
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 90
+
+      - name: Update GitHub Release for manual download
+        uses: softprops/action-gh-release@v3
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          tag_name: latest
+          target_commitish: ${{ github.sha }}
+          name: "Biciid Latest APK"
+          body: |
+            Manual APK download for **Biciid** (build #${{ github.run_number }}).
+
+            - **Updated:** `${{ steps.apk_info.outputs.build_date }}`
+            - **Commit:** `${{ github.sha }}`
+            - **SHA-256:** `${{ steps.apk_info.outputs.sha256 }}`
+            - **Distribution:** Manual install only (no in-app OTA updates).
+
+            Download `Biciid-debug.apk` below to install on your Android device.
+          files: |
+            release-assets/Biciid-debug.apk
+            release-assets/Biciid-debug.apk.sha256
+          fail_on_unmatched_files: true
+          draft: false
+          prerelease: false
+          make_latest: 'true'
