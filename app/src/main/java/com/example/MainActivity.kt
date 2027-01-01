@@ -83,6 +83,7 @@ import com.example.ui.screens.SoundLabScreen
 import com.example.ui.screens.WordMatchGameScreen
 import com.example.ui.theme.BaroLiibiyaTheme
 import com.example.ui.theme.calligraphicArabicStyle
+import com.example.update.GitHubOtaUpdateHost
 import com.example.viewmodel.LearningViewModel
 
 object Routes {
@@ -148,6 +149,7 @@ class MainActivity : ComponentActivity() {
                 } else {
                     BiciidMainApp(viewModel = vm)
                 }
+                GitHubOtaUpdateHost()
             }
         }
     }

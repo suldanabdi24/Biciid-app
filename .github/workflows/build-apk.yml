@@ -1,18 +1,20 @@
-name: Build Biciid APK
+name: Build & Release Biciid Android App
 
 on:
   push:
     branches:
       - main
       - master
+    tags:
+      - 'v*'
   workflow_dispatch:
 
 permissions:
   contents: write
 
 jobs:
-  build-apk:
-    name: Build & Publish Biciid APK
+  verify-and-release:
+    name: Verify, Sign & Publish Release APK
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -39,7 +41,7 @@ jobs:
             yes | "$SDK_MANAGER" --licenses || true
           fi
 
-      - name: Prepare debug keystore
+      - name: Prepare debug keystore (unit tests only)
         run: |
           if [ ! -f debug.keystore ]; then
             if [ -f debug.keystore.base64 ]; then
@@ -56,7 +58,6 @@ jobs:
                 -dname "CN=Android Debug,O=Android,C=US"
             fi
           fi
-          ls -lh debug.keystore
 
       - name: Ensure gradlew is executable
         run: chmod +x gradlew
@@ -64,25 +65,37 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Build Debug APK
-        run: ./gradlew :app:assembleDebug --no-daemon --stacktrace
-
-      - name: Verify Debug APK and stage release assets
+      - name: Compute release version metadata
+        id: version
         run: |
-          APK_PATH="app/build/outputs/apk/debug/app-debug.apk"
-          if [ ! -s "$APK_PATH" ]; then
-            echo "::error::Expected APK not found or empty at $APK_PATH"
-            find app/build/outputs -maxdepth 5 -ls || true
-            exit 1
+          # Strictly increasing versionCode starting above local baseline versionCode=1
+          VERSION_CODE=$((GITHUB_RUN_NUMBER + 1))
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            RAW_TAG="${GITHUB_REF#refs/tags/}"
+            VERSION_NAME="${RAW_TAG#v}"
+            TAG_NAME="$RAW_TAG"
+          else
+            VERSION_NAME="1.0.${GITHUB_RUN_NUMBER}"
+            TAG_NAME="v${VERSION_NAME}+${VERSION_CODE}"
           fi
-          rm -rf release-assets
-          mkdir -p release-assets
-          cp "$APK_PATH" release-assets/Biciid-debug.apk
-          ls -lh "$APK_PATH" release-assets/Biciid-debug.apk
-          sha256sum release-assets/Biciid-debug.apk
+          echo "version_code=${VERSION_CODE}" >> "$GITHUB_OUTPUT"
+          echo "version_name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
+          echo "tag_name=${TAG_NAME}" >> "$GITHUB_OUTPUT"
+          echo "repo=${GITHUB_REPOSITORY}" >> "$GITHUB_OUTPUT"
+          echo "Prepared versionName=${VERSION_NAME} versionCode=${VERSION_CODE} tag=${TAG_NAME} repo=${GITHUB_REPOSITORY}"
 
-      - name: Check for optional Release Signing Secrets
-        id: release_secrets
+      - name: Run unit & OTA security tests
+        env:
+          GITHUB_REPOSITORY: ${{ steps.version.outputs.repo }}
+        run: |
+          ./gradlew :app:testDebugUnitTest \
+            -PappVersionCode="${{ steps.version.outputs.version_code }}" \
+            -PappVersionName="${{ steps.version.outputs.version_name }}" \
+            -PgithubRepository="${{ steps.version.outputs.repo }}" \
+            --no-daemon --stacktrace
+
+      - name: Check permanent release signing secrets
+        id: signing_check
         env:
           HAS_KEYSTORE: ${{ secrets.RELEASE_KEYSTORE_BASE64 != '' }}
           HAS_STORE_PASS: ${{ secrets.STORE_PASSWORD != '' }}
@@ -92,56 +105,92 @@ jobs:
             echo "enabled=true" >> "$GITHUB_OUTPUT"
           else
             echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Release signing secrets (RELEASE_KEYSTORE_BASE64, STORE_PASSWORD, KEY_PASSWORD) are not configured. Skipping public GitHub Release so no debug/unsigned APK is ever published."
           fi
 
-      - name: Decode Release Keystore
-        if: steps.release_secrets.outputs.enabled == 'true'
+      - name: Decode permanent release keystore
+        if: steps.signing_check.outputs.enabled == 'true'
         env:
           RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
         run: |
           printf '%s' "$RELEASE_KEYSTORE_BASE64" | tr -d '\r\n ' | base64 --decode > my-upload-key.jks
+          test -s my-upload-key.jks
 
-      - name: Build Signed Release APK
-        if: steps.release_secrets.outputs.enabled == 'true'
+      - name: Build signed Release APK
+        if: steps.signing_check.outputs.enabled == 'true'
         env:
           KEYSTORE_PATH: ${{ github.workspace }}/my-upload-key.jks
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          GITHUB_REPOSITORY: ${{ steps.version.outputs.repo }}
         run: |
-          ./gradlew :app:assembleRelease --no-daemon --stacktrace
-          RELEASE_APK="app/build/outputs/apk/release/app-release.apk"
-          test -s "$RELEASE_APK"
-          cp "$RELEASE_APK" release-assets/Biciid-release.apk
-          ls -lh release-assets/Biciid-release.apk
+          ./gradlew :app:assembleRelease \
+            -PappVersionCode="${{ steps.version.outputs.version_code }}" \
+            -PappVersionName="${{ steps.version.outputs.version_name }}" \
+            -PgithubRepository="${{ steps.version.outputs.repo }}" \
+            --no-daemon --stacktrace
 
-      - name: Clean up Release Keystore
-        if: always() && steps.release_secrets.outputs.enabled == 'true'
+      - name: Verify Release APK signature and compute SHA-256
+        id: verify_apk
+        if: steps.signing_check.outputs.enabled == 'true'
+        run: |
+          RELEASE_APK="app/build/outputs/apk/release/app-release.apk"
+          if [ ! -s "$RELEASE_APK" ]; then
+            echo "::error::Signed release APK not found at $RELEASE_APK"
+            exit 1
+          fi
+          APKSIGNER="$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -name apksigner | sort -V | tail -n 1)"
+          if [ -z "$APKSIGNER" ]; then
+            echo "::error::apksigner not found in Android SDK build-tools"
+            exit 1
+          fi
+          "$APKSIGNER" verify --verbose --print-certs "$RELEASE_APK"
+
+          rm -rf release-assets
+          mkdir -p release-assets
+          cp "$RELEASE_APK" release-assets/Biciid-release.apk
+          SHA256="$(sha256sum release-assets/Biciid-release.apk | awk '{print $1}')"
+          echo "${SHA256}  Biciid-release.apk" > release-assets/Biciid-release.apk.sha256
+          echo "sha256=${SHA256}" >> "$GITHUB_OUTPUT"
+          ls -lh release-assets/
+          echo "SHA-256: ${SHA256}"
+
+      - name: Clean up temporary release keystore
+        if: always() && steps.signing_check.outputs.enabled == 'true'
         run: rm -f my-upload-key.jks
 
-      - name: Upload Biciid-APK workflow artifact
-        if: success()
+      - name: Upload signed Release APK artifact
+        if: success() && steps.signing_check.outputs.enabled == 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: Biciid-APK
-          path: release-assets/*.apk
+          name: Biciid-Release-APK
+          path: |
+            release-assets/Biciid-release.apk
+            release-assets/Biciid-release.apk.sha256
           if-no-files-found: error
           retention-days: 90
 
-      - name: Create or update GitHub Release (Biciid Latest APK)
-        if: success() && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')
+      - name: Publish signed Release APK to GitHub Releases
+        if: success() && steps.signing_check.outputs.enabled == 'true'
         uses: softprops/action-gh-release@v3
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
-          tag_name: latest
+          tag_name: ${{ steps.version.outputs.tag_name }}
           target_commitish: ${{ github.sha }}
-          name: Biciid Latest APK
+          name: "Biciid v${{ steps.version.outputs.version_name }} (build ${{ steps.version.outputs.version_code }})"
           body: |
-            Automated Android APK build for **Biciid** (Tripoli & Western Libyan Arabic for Somali speakers).
+            Signed production release of **Biciid** (Tripoli & Western Libyan Arabic for Somali speakers).
 
-            - Download **Biciid-debug.apk** below to install on your Android device.
-            - If release signing secrets are configured, **Biciid-release.apk** is also attached.
-            - Commit: `${{ github.sha }}`
-          files: release-assets/*.apk
+            - **versionName:** `${{ steps.version.outputs.version_name }}`
+            - **versionCode:** `${{ steps.version.outputs.version_code }}`
+            - **applicationId:** `com.aistudio.baroliibiya.qtrpzm`
+            - **SHA-256:** `${{ steps.verify_apk.outputs.sha256 }}`
+            - **Commit:** `${{ github.sha }}`
+
+            Download `Biciid-release.apk` below to install or update cleanly while keeping your existing data (when upgrading from the same signing key).
+          files: |
+            release-assets/Biciid-release.apk
+            release-assets/Biciid-release.apk.sha256
           fail_on_unmatched_files: true
           draft: false
           prerelease: false
