@@ -1,0 +1,564 @@
+package com.example
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.MenuBook
+import androidx.compose.material.icons.outlined.School
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.SportsEsports
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.MenuBook
+import androidx.compose.material.icons.rounded.School
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.SportsEsports
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.NavType
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
+import com.example.model.QuizMode
+import com.example.ui.components.TopCornerProfileButton
+import com.example.ui.components.WordBreakdownSheet
+import com.example.ui.screens.DialogueListScreen
+import com.example.ui.screens.DialoguePlayerScreen
+import com.example.ui.screens.FlashcardsScreen
+import com.example.ui.screens.HomeScreen
+import com.example.ui.screens.LessonDetailScreen
+import com.example.ui.screens.LevelsScreen
+import com.example.ui.screens.NotebookScreen
+import com.example.ui.screens.PhrasebookScreen
+import com.example.ui.screens.PracticeHubScreen
+import com.example.ui.screens.ProfileEditSheet
+import com.example.ui.screens.ProfileOnboardingScreen
+import com.example.ui.screens.QuizSessionScreen
+import com.example.ui.screens.SettingsScreen
+import com.example.ui.screens.SoundLabScreen
+import com.example.ui.screens.WordMatchGameScreen
+import com.example.ui.theme.BaroLiibiyaTheme
+import com.example.ui.theme.calligraphicArabicStyle
+import com.example.viewmodel.LearningViewModel
+
+object Routes {
+    const val HOME = "home"
+    const val LEVELS = "levels"
+    const val PRACTICE = "practice"
+    const val PHRASEBOOK = "phrasebook"
+    const val SETTINGS = "settings"
+    const val SOUND_LAB = "sound_lab"
+    const val DIALOGUES = "dialogues"
+    const val NOTEBOOK = "notebook"
+    const val WORD_MATCH = "word_match/{levelFilter}"
+    const val LESSON_DETAIL = "lesson/{lessonId}"
+    const val DIALOGUE_PLAYER = "dialogue/{dialogueId}"
+    const val FLASHCARDS = "flashcards/{levelFilter}"
+    const val QUIZ = "quiz/{mode}/{levelFilter}"
+
+    fun lesson(lessonId: String) = "lesson/$lessonId"
+    fun dialogue(dialogueId: String) = "dialogue/$dialogueId"
+    fun flashcards(levelFilter: Int?) = "flashcards/${levelFilter ?: -1}"
+    fun wordMatch(levelFilter: Int?) = "word_match/${levelFilter ?: -1}"
+    fun quiz(mode: QuizMode, levelFilter: Int?) = "quiz/${mode.name}/${levelFilter ?: -1}"
+}
+
+private data class TopLevelTab(
+    val route: String,
+    val labelRes: Int,
+    val selectedIcon: ImageVector,
+    val unselectedIcon: ImageVector,
+    val testTag: String
+)
+
+private val topLevelTabs = listOf(
+    TopLevelTab(Routes.HOME, R.string.nav_home, Icons.Rounded.Home, Icons.Outlined.Home, "nav_home"),
+    TopLevelTab(Routes.LEVELS, R.string.nav_levels, Icons.Rounded.School, Icons.Outlined.School, "nav_levels"),
+    TopLevelTab(Routes.PRACTICE, R.string.nav_practice, Icons.Rounded.SportsEsports, Icons.Outlined.SportsEsports, "nav_practice"),
+    TopLevelTab(Routes.PHRASEBOOK, R.string.nav_phrasebook, Icons.Rounded.MenuBook, Icons.Outlined.MenuBook, "nav_phrasebook"),
+    TopLevelTab(Routes.SETTINGS, R.string.nav_settings, Icons.Rounded.Settings, Icons.Outlined.Settings, "nav_settings")
+)
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        setContent {
+            val vm: LearningViewModel = viewModel()
+            val progressState by vm.state.collectAsStateWithLifecycle()
+
+            BaroLiibiyaTheme(
+                themeMode = progressState.preferences.themeMode,
+                accentPalette = progressState.preferences.accentPalette
+            ) {
+                if (!progressState.profile.isOnboarded) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.background,
+                        modifier = Modifier.fillMaxSize().statusBarsPadding()
+                    ) {
+                        ProfileOnboardingScreen(
+                            initialProfile = progressState.profile,
+                            onComplete = { vm.saveProfile(it) }
+                        )
+                    }
+                } else {
+                    BiciidMainApp(viewModel = vm)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BiciidMainApp(viewModel: LearningViewModel) {
+    val navController = rememberNavController()
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    val ttsStatus by viewModel.ttsStatus.collectAsStateWithLifecycle()
+    val activeLocaleLabel by viewModel.activeLocaleLabel.collectAsStateWithLifecycle()
+    val speakingId by viewModel.speakingId.collectAsStateWithLifecycle()
+    val snackbarMsg by viewModel.snackbarMessage.collectAsStateWithLifecycle()
+    val breakdownPhrase by viewModel.selectedBreakdownPhrase.collectAsStateWithLifecycle()
+
+    var showProfileSheet by rememberSaveable { mutableStateOf(false) }
+
+    val snackbarHostState = remember { SnackbarHostState() }
+    LaunchedEffect(snackbarMsg) {
+        val message = snackbarMsg ?: return@LaunchedEffect
+        snackbarHostState.showSnackbar(message)
+        viewModel.consumeSnackbar()
+    }
+
+    val backStackEntry by navController.currentBackStackEntryAsState()
+    val currentRoute = backStackEntry?.destination?.route
+    val showTopLevelNav = currentRoute in topLevelTabs.map { it.route }
+
+    fun navigateTab(route: String) {
+        navController.navigate(route) {
+            popUpTo(navController.graph.findStartDestination().id) {
+                saveState = true
+            }
+            launchSingleTop = true
+            restoreState = true
+        }
+    }
+
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val useRail = maxWidth >= 600.dp
+
+        Scaffold(
+            containerColor = MaterialTheme.colorScheme.background,
+            contentWindowInsets = WindowInsets.safeDrawing,
+            snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+            bottomBar = {
+                if (showTopLevelNav && !useRail) {
+                    NavigationBar(windowInsets = WindowInsets.navigationBars) {
+                        topLevelTabs.forEach { tab ->
+                            val selected = currentRoute == tab.route
+                            NavigationBarItem(
+                                selected = selected,
+                                onClick = { navigateTab(tab.route) },
+                                icon = {
+                                    Icon(
+                                        imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                                        contentDescription = stringResource(tab.labelRes)
+                                    )
+                                },
+                                label = { Text(stringResource(tab.labelRes), maxLines = 1) },
+                                modifier = Modifier.testTag(tab.testTag)
+                            )
+                        }
+                    }
+                }
+            }
+        ) { innerPadding ->
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+            ) {
+                if (showTopLevelNav && useRail) {
+                    NavigationRail(modifier = Modifier.statusBarsPadding()) {
+                        topLevelTabs.forEach { tab ->
+                            val selected = currentRoute == tab.route
+                            NavigationRailItem(
+                                selected = selected,
+                                onClick = { navigateTab(tab.route) },
+                                icon = {
+                                    Icon(
+                                        imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                                        contentDescription = stringResource(tab.labelRes)
+                                    )
+                                },
+                                label = { Text(stringResource(tab.labelRes), maxLines = 1) },
+                                modifier = Modifier.testTag("${tab.testTag}_rail")
+                            )
+                        }
+                    }
+                }
+
+                Column(modifier = Modifier.weight(1f).fillMaxSize()) {
+                    // Persistent Top Brand Header with Calligraphic ب / بِعِيدْ + Top-Corner Profile Avatar
+                    if (showTopLevelNav) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.background,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(34.dp)
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Text(
+                                                    text = "ب",
+                                                    style = calligraphicArabicStyle(sizeSp = 22f),
+                                                    color = MaterialTheme.colorScheme.onPrimary
+                                                )
+                                            }
+                                        }
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Text(
+                                                text = "Biciid",
+                                                style = MaterialTheme.typography.titleLarge,
+                                                color = MaterialTheme.colorScheme.onBackground
+                                            )
+                                            Text(
+                                                text = "بِعِيدْ",
+                                                style = calligraphicArabicStyle(sizeSp = 21f),
+                                                color = MaterialTheme.colorScheme.primary
+                                            )
+                                        }
+                                    }
+
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        if (state.profile.name.isNotBlank()) {
+                                            Text(
+                                                text = state.profile.name,
+                                                style = MaterialTheme.typography.labelLarge,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1
+                                            )
+                                        }
+                                        TopCornerProfileButton(
+                                            profile = state.profile,
+                                            onClick = { showProfileSheet = true }
+                                        )
+                                    }
+                                }
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+                            }
+                        }
+                    }
+
+                    Box(modifier = Modifier.weight(1f).fillMaxSize()) {
+                        NavHost(
+                            navController = navController,
+                            startDestination = Routes.HOME
+                        ) {
+                            composable(Routes.HOME) {
+                                HomeScreen(
+                                    state = state,
+                                    ttsStatus = ttsStatus,
+                                    speakingId = speakingId,
+                                    nextLessonId = viewModel.getNextRecommendedLessonId(),
+                                    onContinueLesson = { id -> navController.navigate(Routes.lesson(id)) },
+                                    onOpenSoundLab = { navController.navigate(Routes.SOUND_LAB) },
+                                    onOpenFlashcards = { navController.navigate(Routes.flashcards(null)) },
+                                    onOpenDialogues = { navController.navigate(Routes.DIALOGUES) },
+                                    onOpenQuiz = { navController.navigate(Routes.quiz(QuizMode.MULTIPLE_CHOICE, null)) },
+                                    onOpenMatchGame = { navController.navigate(Routes.wordMatch(null)) },
+                                    onOpenNotebook = { navController.navigate(Routes.NOTEBOOK) },
+                                    onOpenSettings = { navigateTab(Routes.SETTINGS) },
+                                    onSpeakPhrase = { phrase, key, slow ->
+                                        viewModel.speakArabic(phrase.arabicPlain, key, slow)
+                                    },
+                                    onOpenBreakdown = { viewModel.openBreakdown(it) }
+                                )
+                            }
+
+                            composable(Routes.LEVELS) {
+                                LevelsScreen(
+                                    state = state,
+                                    speakingId = speakingId,
+                                    isLevelUnlocked = { viewModel.isLevelUnlocked(it) },
+                                    getLevelProgress = { viewModel.getLevelProgress(it) },
+                                    onOpenLesson = { id -> navController.navigate(Routes.lesson(id)) },
+                                    onOpenSoundLab = { navController.navigate(Routes.SOUND_LAB) },
+                                    onOpenNotebook = { navController.navigate(Routes.NOTEBOOK) },
+                                    onSpeakWord = { word, key -> viewModel.speakArabic(word, key, slowMode = true) },
+                                    onAddNote = { ar, tr, so -> viewModel.addCustomNote(ar, tr, so) }
+                                )
+                            }
+
+                            composable(Routes.PRACTICE) {
+                                PracticeHubScreen(
+                                    state = state,
+                                    onOpenFlashcards = { lvl -> navController.navigate(Routes.flashcards(lvl)) },
+                                    onOpenDialogues = { navController.navigate(Routes.DIALOGUES) },
+                                    onOpenMatchGame = { lvl -> navController.navigate(Routes.wordMatch(lvl)) },
+                                    onOpenNotebook = { navController.navigate(Routes.NOTEBOOK) },
+                                    onStartQuiz = { mode, lvl -> navController.navigate(Routes.quiz(mode, lvl)) }
+                                )
+                            }
+
+                            composable(Routes.PHRASEBOOK) {
+                                PhrasebookScreen(
+                                    state = state,
+                                    speakingId = speakingId,
+                                    onSpeakPhrase = { phrase, key, slow ->
+                                        viewModel.speakArabic(phrase.arabicPlain, key, slow)
+                                    },
+                                    onToggleBookmark = { viewModel.toggleBookmark(it) },
+                                    onOpenBreakdown = { viewModel.openBreakdown(it) },
+                                    onSaveToNote = { phrase ->
+                                        viewModel.addCustomNote(phrase.arabicTashkeel, phrase.transliteration, phrase.somali)
+                                    }
+                                )
+                            }
+
+                            composable(Routes.SETTINGS) {
+                                SettingsScreen(
+                                    state = state,
+                                    ttsStatus = ttsStatus,
+                                    activeLocaleLabel = activeLocaleLabel,
+                                    onThemeModeChange = { viewModel.updateThemeMode(it) },
+                                    onAccentPaletteChange = { viewModel.updateAccentPalette(it) },
+                                    onToggleTashkeel = { viewModel.setShowTashkeel(it) },
+                                    onToggleTranslit = { viewModel.setShowTransliteration(it) },
+                                    onToggleSomali = { viewModel.setShowSomaliTranslation(it) },
+                                    onToggleNotes = { viewModel.setShowTeacherNotes(it) },
+                                    onArabicScaleChange = { viewModel.setArabicTextScale(it) },
+                                    onTtsRateChange = { viewModel.setTtsSpeechRate(it) },
+                                    onTtsPitchChange = { viewModel.setTtsPitch(it) },
+                                    onDailyGoalChange = { viewModel.setDailyGoal(it) },
+                                    onFreeExploreChange = { viewModel.setFreeExplore(it) },
+                                    onTestVoice = { viewModel.testVoice() },
+                                    onResetProgress = { viewModel.resetProgress() }
+                                )
+                            }
+
+                            composable(
+                                route = Routes.LESSON_DETAIL,
+                                arguments = listOf(navArgument("lessonId") { type = NavType.StringType })
+                            ) { entry ->
+                                val lessonId = entry.arguments?.getString("lessonId") ?: return@composable
+                                LessonDetailScreen(
+                                    lessonId = lessonId,
+                                    state = state,
+                                    speakingId = speakingId,
+                                    onBack = { navController.popBackStack() },
+                                    onSpeakPhrase = { phrase, key, slow ->
+                                        viewModel.speakArabic(phrase.arabicPlain, key, slow)
+                                    },
+                                    onToggleBookmark = { viewModel.toggleBookmark(it) },
+                                    onOpenBreakdown = { viewModel.openBreakdown(it) },
+                                    onToggleTashkeel = { viewModel.setShowTashkeel(it) },
+                                    onToggleTranslit = { viewModel.setShowTransliteration(it) },
+                                    onToggleSomali = { viewModel.setShowSomaliTranslation(it) },
+                                    onToggleNotes = { viewModel.setShowTeacherNotes(it) },
+                                    onCompleteLesson = { id, count ->
+                                        viewModel.completeLesson(id, count)
+                                    },
+                                    onSaveToNote = { phrase ->
+                                        viewModel.addCustomNote(phrase.arabicTashkeel, phrase.transliteration, phrase.somali)
+                                    }
+                                )
+                            }
+
+                            composable(Routes.SOUND_LAB) {
+                                SoundLabScreen(
+                                    arabicScale = state.preferences.arabicTextScale,
+                                    speakingId = speakingId,
+                                    onVisited = { viewModel.markSoundLabVisited() },
+                                    onSpeakArabic = { text, key, slow -> viewModel.speakArabic(text, key, slow) },
+                                    onBack = { navController.popBackStack() }
+                                )
+                            }
+
+                            composable(Routes.DIALOGUES) {
+                                DialogueListScreen(
+                                    state = state,
+                                    onOpenDialogue = { id -> navController.navigate(Routes.dialogue(id)) },
+                                    onBack = { navController.popBackStack() }
+                                )
+                            }
+
+                            composable(Routes.NOTEBOOK) {
+                                NotebookScreen(
+                                    notes = state.customNotes,
+                                    arabicScale = state.preferences.arabicTextScale,
+                                    onAddNote = { ar, tr, so -> viewModel.addCustomNote(ar, tr, so) },
+                                    onDeleteNote = { viewModel.deleteCustomNote(it) },
+                                    onSpeakArabic = { text, key, slow -> viewModel.speakArabic(text, key, slow) },
+                                    onBack = { navController.popBackStack() }
+                                )
+                            }
+
+                            composable(
+                                route = Routes.WORD_MATCH,
+                                arguments = listOf(navArgument("levelFilter") { type = NavType.IntType })
+                            ) { entry ->
+                                val raw = entry.arguments?.getInt("levelFilter") ?: -1
+                                val levelFilter = if (raw > 0) raw else null
+                                WordMatchGameScreen(
+                                    levelFilter = levelFilter,
+                                    arabicScale = state.preferences.arabicTextScale,
+                                    onSpeakPhrase = { phrase, key, slow ->
+                                        viewModel.speakArabic(phrase.arabicPlain, key, slow)
+                                    },
+                                    onWin = { mistakes -> viewModel.recordMatchGameWin(mistakes) },
+                                    onBack = { navController.popBackStack() }
+                                )
+                            }
+
+                            composable(
+                                route = Routes.DIALOGUE_PLAYER,
+                                arguments = listOf(navArgument("dialogueId") { type = NavType.StringType })
+                            ) { entry ->
+                                val dialogueId = entry.arguments?.getString("dialogueId") ?: return@composable
+                                DialoguePlayerScreen(
+                                    dialogueId = dialogueId,
+                                    state = state,
+                                    speakingId = speakingId,
+                                    onSpeakArabic = { text, key, slow -> viewModel.speakArabic(text, key, slow) },
+                                    onCompleteDialogue = { viewModel.completeDialogue(it) },
+                                    onBack = { navController.popBackStack() }
+                                )
+                            }
+
+                            composable(
+                                route = Routes.FLASHCARDS,
+                                arguments = listOf(navArgument("levelFilter") { type = NavType.IntType })
+                            ) { entry ->
+                                val raw = entry.arguments?.getInt("levelFilter") ?: -1
+                                val levelFilter = if (raw > 0) raw else null
+                                FlashcardsScreen(
+                                    levelFilter = levelFilter,
+                                    state = state,
+                                    speakingId = speakingId,
+                                    onSpeakPhrase = { phrase, key, slow ->
+                                        viewModel.speakArabic(phrase.arabicPlain, key, slow)
+                                    },
+                                    onRateCard = { id, mastery -> viewModel.rateFlashcard(id, mastery) },
+                                    onBack = { navController.popBackStack() }
+                                )
+                            }
+
+                            composable(
+                                route = Routes.QUIZ,
+                                arguments = listOf(
+                                    navArgument("mode") { type = NavType.StringType },
+                                    navArgument("levelFilter") { type = NavType.IntType }
+                                )
+                            ) { entry ->
+                                val modeName = entry.arguments?.getString("mode") ?: QuizMode.MULTIPLE_CHOICE.name
+                                val mode = QuizMode.entries.firstOrNull { it.name == modeName } ?: QuizMode.MULTIPLE_CHOICE
+                                val raw = entry.arguments?.getInt("levelFilter") ?: -1
+                                val levelFilter = if (raw > 0) raw else null
+                                QuizSessionScreen(
+                                    mode = mode,
+                                    levelFilter = levelFilter,
+                                    arabicScale = state.preferences.arabicTextScale,
+                                    onSpeakPhrase = { phrase, key, slow ->
+                                        viewModel.speakArabic(phrase.arabicPlain, key, slow)
+                                    },
+                                    onFinishQuiz = { m, lvl, pct, correct ->
+                                        viewModel.recordQuizResult(m, lvl, pct, correct)
+                                    },
+                                    onBack = { navController.popBackStack() }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (showProfileSheet) {
+            ProfileEditSheet(
+                state = state,
+                onSaveProfile = { updated ->
+                    viewModel.saveProfile(updated)
+                    showProfileSheet = false
+                },
+                onDismiss = { showProfileSheet = false }
+            )
+        }
+
+        breakdownPhrase?.let { phrase ->
+            WordBreakdownSheet(
+                phrase = phrase,
+                arabicScale = state.preferences.arabicTextScale,
+                speakingId = speakingId,
+                onSpeakWord = { word, key -> viewModel.speakArabic(word, key, slowMode = true) },
+                onSavePhraseNote = {
+                    viewModel.addCustomNote(phrase.arabicTashkeel, phrase.transliteration, phrase.somali)
+                    viewModel.closeBreakdown()
+                },
+                onDismiss = { viewModel.closeBreakdown() }
+            )
+        }
+    }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "Biciid",
+  "description": "Biciid (بِعِيدْ) — Macallin Soomaaliyeed oo dhammaystiran oo ku baraya lahjadda Carabiga Liibiya (Tripoli), cod toos ah, jadwalyo, wada-sheekeysi, cayaaro, buug-xusuus qor, iyo profile sawir leh oo dhammaan ku kaydsan SharedPreferences.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

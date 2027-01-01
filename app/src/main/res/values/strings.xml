@@ -1,0 +1,22 @@
+<resources>
+    <string name="app_name">Biciid</string>
+    <string name="nav_home">Hoyga</string>
+    <string name="nav_levels">Heerarka</string>
+    <string name="nav_practice">Tababar</string>
+    <string name="nav_phrasebook">Qaamuus</string>
+    <string name="nav_settings">Dejin</string>
+    <string name="cd_hero_tripoli">Sawir gacmeedka albaabka magaalada qadiimiga ah ee Tripoli oo badda u jeeda</string>
+    <string name="cd_teacher_avatar">Sawirka macallinka Soomaaliyeed</string>
+    <string name="cd_tea_study">Shaaha reexaanta ee Liibiya iyo buugga waxbarashada</string>
+    <string name="cd_speak_normal">Dhageyso lahjadda Tripoli</string>
+    <string name="cd_speak_slow">Si tartiib ah u dhageyso</string>
+    <string name="cd_bookmark_add">Keydi jumladda</string>
+    <string name="cd_bookmark_remove">Ka saar jumladaha keydsan</string>
+    <string name="cd_back">Dib u noqo</string>
+    <string name="cd_breakdown">Fur kala-qaybinta erayada</string>
+    <string name="cd_clear_search">Nadiifi raadinta</string>
+    <string name="cd_profile_avatar">Fur bogga profile-kaaga</string>
+    <string name="tts_missing_banner">Codka Carabiga kuma jiro qalabkan. Isticmaal hagaha dhawaaqa Soomaaliga ama ka soo deji codka Carabiga Dejinta taleefanka.</string>
+    <string name="reset_confirm_title">Ma tirtirtaa horumarkaaga?</string>
+    <string name="reset_confirm_body">Tani waxay nadiifinaysaa casharrada dhammaaday, kaararka, dhibcaha, XP-ga, iyo taxanaha. Profile-kaaga iyo naqshaddaada way sii jiri doonaan.</string>
+</resources>
