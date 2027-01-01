@@ -98,17 +98,11 @@ fun OnboardingSlidesScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    LocalRasterImage(
-                        resId = R.drawable.img_launcher_emblem,
-                        contentDescription = "Biciid Arabic B emblem",
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .size(34.dp)
-                            .clip(CircleShape)
-                    )
                     Text(
                         text = "Biciid",
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        style = MaterialTheme.typography.headlineSmall.copy(
+                            fontWeight = FontWeight.ExtraBold
+                        ),
                         color = MaterialTheme.colorScheme.onBackground
                     )
                     BiciidArabicWordmark(
@@ -263,31 +257,12 @@ private fun WelcomeSlide() {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // Framed Generated Calligraphic Arabic ب Emblem
-        Surface(
-            shape = CircleShape,
-            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f),
-            border = BorderStroke(2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.3f)),
-            modifier = Modifier.size(164.dp)
-        ) {
-            Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(10.dp)) {
-                LocalRasterImage(
-                    resId = R.drawable.img_launcher_emblem,
-                    contentDescription = "Biciid calligraphic Arabic B app icon",
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .clip(CircleShape)
-                )
-            }
-        }
-
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             BiciidArabicWordmark(
-                height = 54.dp,
+                height = 72.dp,
                 tint = MaterialTheme.colorScheme.primary
             )
             Text(
@@ -475,18 +450,16 @@ private fun CreatorSlide() {
     ) {
         Surface(
             shape = CircleShape,
-            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f),
-            border = BorderStroke(2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
-            modifier = Modifier.size(104.dp)
+            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+            border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.3f)),
+            modifier = Modifier.size(64.dp)
         ) {
-            Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(6.dp)) {
-                LocalRasterImage(
-                    resId = R.drawable.img_launcher_emblem,
-                    contentDescription = "Biciid emblem",
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .clip(CircleShape)
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = Icons.Rounded.Shield,
+                    contentDescription = "Biciid Creator & Security",
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(32.dp)
                 )
             }
         }

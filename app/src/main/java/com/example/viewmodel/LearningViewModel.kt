@@ -36,13 +36,22 @@ class LearningViewModel(application: Application) : AndroidViewModel(application
     private val saveDispatcher = Dispatchers.IO.limitedParallelism(1)
     private var pendingSaveJob: Job? = null
 
-    private val _state = MutableStateFlow(prefs.load())
+    private val _state = MutableStateFlow(
+        runCatching { prefs.load() }.getOrElse { UserProgressState() }
+    )
     val state: StateFlow<UserProgressState> = _state.asStateFlow()
 
     val ttsStatus: StateFlow<TtsStatus> = ttsController.status
     val activeLocaleLabel: StateFlow<String> = ttsController.activeLocaleLabel
     val speakingId: StateFlow<String?> = ttsController.speakingId
     val lastTtsError: StateFlow<String?> = ttsController.lastErrorDetail
+
+    init {
+        viewModelScope.launch {
+            delay(300L)
+            ttsController.start()
+        }
+    }
 
     private val _snackbarMessage = MutableStateFlow<String?>(null)
     val snackbarMessage: StateFlow<String?> = _snackbarMessage.asStateFlow()

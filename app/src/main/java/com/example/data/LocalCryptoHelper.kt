@@ -30,7 +30,7 @@ internal object LocalCryptoHelper {
         cachedKey?.let { return it }
         return synchronized(keyLock) {
             cachedKey?.let { return@synchronized it }
-            runCatching {
+            try {
                 val keyStore = KeyStore.getInstance(KEYSTORE_PROVIDER).apply { load(null) }
                 val key = (keyStore.getKey(KEY_ALIAS, null) as? SecretKey) ?: run {
                     val keyGenerator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, KEYSTORE_PROVIDER)
@@ -47,14 +47,16 @@ internal object LocalCryptoHelper {
                 }
                 cachedKey = key
                 key
-            }.getOrNull()
+            } catch (_: Throwable) {
+                null
+            }
         }
     }
 
     fun encrypt(plainText: String): String {
         if (plainText.isEmpty()) return ""
         val key = getOrCreateKey() ?: return plainText
-        return runCatching {
+        return try {
             val cipher = Cipher.getInstance(TRANSFORMATION)
             cipher.init(Cipher.ENCRYPT_MODE, key)
             val iv = cipher.iv
@@ -63,14 +65,16 @@ internal object LocalCryptoHelper {
             System.arraycopy(iv, 0, combined, 0, iv.size)
             System.arraycopy(cipherBytes, 0, combined, iv.size, cipherBytes.size)
             PREFIX + Base64.encodeToString(combined, Base64.NO_WRAP)
-        }.getOrElse { plainText }
+        } catch (_: Throwable) {
+            plainText
+        }
     }
 
     fun decrypt(storedValue: String): String {
         if (storedValue.isEmpty()) return ""
         if (!storedValue.startsWith(PREFIX)) return storedValue
         val key = getOrCreateKey() ?: return ""
-        return runCatching {
+        return try {
             val raw = Base64.decode(storedValue.removePrefix(PREFIX), Base64.NO_WRAP)
             if (raw.size <= IV_LENGTH_BYTES) return ""
             val iv = raw.copyOfRange(0, IV_LENGTH_BYTES)
@@ -78,6 +82,8 @@ internal object LocalCryptoHelper {
             val cipher = Cipher.getInstance(TRANSFORMATION)
             cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(TAG_BITS, iv))
             String(cipher.doFinal(cipherBytes), Charsets.UTF_8)
-        }.getOrElse { "" }
+        } catch (_: Throwable) {
+            ""
+        }
     }
 }

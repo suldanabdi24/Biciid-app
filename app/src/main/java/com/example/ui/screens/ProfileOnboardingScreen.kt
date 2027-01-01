@@ -87,11 +87,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
-import com.example.R
 import com.example.model.UserProfile
 import com.example.model.UserProgressState
 import com.example.ui.components.BiciidArabicWordmark
-import com.example.ui.components.LocalRasterImage
 import com.example.ui.components.ProfileAvatar
 import com.example.ui.theme.LocalBaroColors
 import com.example.ui.theme.calligraphicArabicStyle
@@ -200,36 +198,27 @@ fun ProfileOnboardingScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Generated Calligraphic Arabic B App Icon Crest
-            Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f),
-                border = BorderStroke(2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
-                modifier = Modifier
-                    .size(104.dp)
-                    .testTag("registration_arabic_b_icon")
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.padding(top = 12.dp)
             ) {
-                Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(6.dp)) {
-                    LocalRasterImage(
-                        resId = R.drawable.img_launcher_emblem,
-                        contentDescription = "Biciid generated calligraphic Arabic B emblem",
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .clip(CircleShape)
-                    )
-                }
-            }
-
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 BiciidArabicWordmark(
-                    height = 48.dp,
+                    height = 56.dp,
                     tint = MaterialTheme.colorScheme.primary
                 )
                 Text(
-                    text = "Biciid • Ku soo dhawoow!",
-                    style = MaterialTheme.typography.headlineMedium,
+                    text = "Biciid",
+                    style = MaterialTheme.typography.headlineLarge.copy(
+                        fontWeight = FontWeight.ExtraBold
+                    ),
                     color = MaterialTheme.colorScheme.onBackground,
+                    textAlign = TextAlign.Center
+                )
+                Text(
+                    text = "Ku soo dhawoow!",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.primary,
                     textAlign = TextAlign.Center
                 )
                 Text(

@@ -87,6 +87,12 @@ class TtsController(context: Context) : TextToSpeech.OnInitListener {
     @Volatile
     private var activeTtsUtteranceId: String? = null
 
+    @Volatile
+    private var isStarted = false
+
+    @Volatile
+    private var isShutDown = false
+
     private val utteranceRequests = ConcurrentHashMap<String, SpeechRequest>()
 
     private val _status = MutableStateFlow(TtsStatus.INITIALIZING)
@@ -114,11 +120,17 @@ class TtsController(context: Context) : TextToSpeech.OnInitListener {
         "ar" to "Arabic"
     )
 
-    init {
+    /**
+     * Starts ConnectivityManager listener and TextToSpeech binding lazily after the first UI
+     * frame has drawn so cold launch never stalls waiting on TTS Binder IPC.
+     */
+    fun start() {
+        if (isStarted || isShutDown) return
+        isStarted = true
         registerNetworkCallback()
         try {
             tts = TextToSpeech(appContext, this)
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             updateFallbackReadiness("Voice engine unavailable")
         }
     }
@@ -151,6 +163,7 @@ class TtsController(context: Context) : TextToSpeech.OnInitListener {
     }
 
     override fun onInit(initStatus: Int) {
+        if (isShutDown) return
         val engine = tts
         if (initStatus != TextToSpeech.SUCCESS || engine == null) {
             if (tryBindGoogleTtsEngine()) return
@@ -343,6 +356,7 @@ class TtsController(context: Context) : TextToSpeech.OnInitListener {
     ): Boolean {
         val cleanText = text.trim()
         if (cleanText.isEmpty()) return false
+        if (!isStarted && !isShutDown) start()
 
         stopInternal()
         _lastErrorDetail.value = null
@@ -598,6 +612,7 @@ class TtsController(context: Context) : TextToSpeech.OnInitListener {
     }
 
     fun shutdown() {
+        isShutDown = true
         stopInternal()
         networkCallback?.let { cb ->
             runCatching { connectivityManager?.unregisterNetworkCallback(cb) }

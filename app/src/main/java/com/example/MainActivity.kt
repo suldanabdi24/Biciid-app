@@ -9,6 +9,12 @@ import androidx.activity.enableEdgeToEdge
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -22,6 +28,7 @@ import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Home
@@ -58,9 +65,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.ui.components.BiciidArabicWordmark
+import kotlinx.coroutines.delay
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -136,17 +146,6 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            window.attributes = window.attributes.apply {
-                layoutInDisplayCutoutMode =
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
-                    } else {
-                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
-                    }
-            }
-        }
-        applyImmersiveStickyMode()
         setContent {
             val vm: LearningViewModel = viewModel()
             val progressState by vm.state.collectAsStateWithLifecycle()
@@ -170,23 +169,38 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+        window.decorView.post {
+            runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    window.attributes = window.attributes.apply {
+                        layoutInDisplayCutoutMode =
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                            } else {
+                                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                            }
+                    }
+                }
+                applyImmersiveStickyMode()
+            }
+        }
     }
 
     override fun onResume() {
         super.onResume()
-        applyImmersiveStickyMode()
+        runCatching { applyImmersiveStickyMode() }
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) {
-            applyImmersiveStickyMode()
+            runCatching { applyImmersiveStickyMode() }
         }
     }
 
     private fun applyImmersiveStickyMode() {
-        WindowCompat.setDecorFitsSystemWindows(window, false)
-        val controller = WindowCompat.getInsetsController(window, window.decorView)
+        val decor = window.decorView
+        val controller = WindowCompat.getInsetsController(window, decor)
         controller.systemBarsBehavior =
             WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         controller.hide(WindowInsetsCompat.Type.systemBars())
@@ -216,6 +230,18 @@ private fun BiciidMainApp(viewModel: LearningViewModel) {
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
     val showTopLevelNav = currentRoute in topLevelTabRoutes
+
+    var showHeaderName by remember { mutableStateOf(false) }
+    LaunchedEffect(showTopLevelNav, state.profile.name) {
+        if (!showTopLevelNav) {
+            showHeaderName = false
+        } else if (state.profile.name.isNotBlank()) {
+            // Show briefly once on app entry or when returning from a lesson/sub-screen, then hide.
+            showHeaderName = true
+            delay(3_000L)
+            showHeaderName = false
+        }
+    }
 
     fun navigateTab(route: String) {
         navController.navigate(route) {
@@ -282,7 +308,7 @@ private fun BiciidMainApp(viewModel: LearningViewModel) {
                 }
 
                 Column(modifier = Modifier.weight(1f).fillMaxSize()) {
-                    // Persistent Top Brand Header with Calligraphic ب / بِعِيدْ + Top-Corner Profile Avatar
+                    // Persistent Top Brand Header with Bold Biciid + 3D Arabic Wordmark + Fixed Profile Avatar
                     if (showTopLevelNav) {
                         Surface(
                             color = MaterialTheme.colorScheme.background,
@@ -298,52 +324,60 @@ private fun BiciidMainApp(viewModel: LearningViewModel) {
                                 ) {
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
-                                        Surface(
-                                            shape = CircleShape,
-                                            color = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(34.dp)
-                                        ) {
-                                            Box(contentAlignment = Alignment.Center) {
-                                                Text(
-                                                    text = "ب",
-                                                    style = calligraphicArabicStyle(sizeSp = 22f),
-                                                    color = MaterialTheme.colorScheme.onPrimary
-                                                )
-                                            }
-                                        }
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                        ) {
-                                            Text(
-                                                text = "Biciid",
-                                                style = MaterialTheme.typography.titleLarge,
-                                                color = MaterialTheme.colorScheme.onBackground,
-                                                maxLines = 1
-                                            )
-                                            BiciidArabicWordmark(
-                                                height = 26.dp,
-                                                tint = MaterialTheme.colorScheme.primary
-                                            )
-                                        }
+                                        Text(
+                                            text = "Biciid",
+                                            style = MaterialTheme.typography.headlineSmall.copy(
+                                                fontWeight = FontWeight.ExtraBold,
+                                                letterSpacing = (-0.5).sp
+                                            ),
+                                            color = MaterialTheme.colorScheme.onBackground,
+                                            maxLines = 1
+                                        )
+                                        BiciidArabicWordmark(
+                                            height = 26.dp,
+                                            tint = MaterialTheme.colorScheme.primary
+                                        )
                                     }
 
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        modifier = Modifier.weight(1f, fill = false)
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        modifier = Modifier
+                                            .weight(1f, fill = false)
+                                            .padding(start = 8.dp)
                                     ) {
-                                        if (state.profile.name.isNotBlank()) {
-                                            Text(
-                                                text = state.profile.name,
-                                                style = MaterialTheme.typography.labelLarge,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                                modifier = Modifier.padding(start = 8.dp)
-                                            )
+                                        AnimatedVisibility(
+                                            visible = showHeaderName && state.profile.name.isNotBlank(),
+                                            enter = fadeIn(tween(240)) + expandHorizontally(
+                                                animationSpec = tween(240),
+                                                expandFrom = Alignment.End
+                                            ),
+                                            exit = fadeOut(tween(350)) + shrinkHorizontally(
+                                                animationSpec = tween(350),
+                                                shrinkTowards = Alignment.End
+                                            ),
+                                            modifier = Modifier.weight(1f, fill = false)
+                                        ) {
+                                            Surface(
+                                                shape = CircleShape,
+                                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                                modifier = Modifier
+                                                    .padding(end = 4.dp)
+                                                    .widthIn(max = 112.dp)
+                                            ) {
+                                                Text(
+                                                    text = state.profile.name.trim(),
+                                                    style = MaterialTheme.typography.labelMedium.copy(
+                                                        fontWeight = FontWeight.SemiBold
+                                                    ),
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                                )
+                                            }
                                         }
                                         TopCornerProfileButton(
                                             profile = state.profile,
