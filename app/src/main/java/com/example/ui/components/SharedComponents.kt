@@ -2,12 +2,16 @@ package com.example.ui.components
 
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -51,6 +55,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
@@ -84,6 +91,38 @@ fun LocalRasterImage(
         error = previewPainter,
         contentScale = contentScale,
         modifier = modifier
+    )
+}
+
+/**
+ * Calligraphic 3D Arabic "بَعِيد" wordmark.
+ * Uses BlendMode.Modulate so the embossed bevel highlights and dark contours are preserved
+ * while seamlessly adapting to the active Light/Dark theme and accent palette.
+ */
+@Composable
+fun BiciidArabicWordmark(
+    height: Dp = 28.dp,
+    tint: Color = MaterialTheme.colorScheme.primary,
+    contentDescription: String = "بَعِيد",
+    modifier: Modifier = Modifier
+) {
+    val animatedTint by animateColorAsState(
+        targetValue = tint,
+        animationSpec = tween(durationMillis = 220),
+        label = "biciid_wordmark_tint"
+    )
+    Image(
+        painter = painterResource(id = R.drawable.img_biciid_wordmark),
+        contentDescription = contentDescription,
+        contentScale = ContentScale.Fit,
+        colorFilter = if (animatedTint == Color.White) {
+            null
+        } else {
+            ColorFilter.tint(animatedTint, BlendMode.Modulate)
+        },
+        modifier = modifier
+            .height(height)
+            .aspectRatio(720f / 248f)
     )
 }
 

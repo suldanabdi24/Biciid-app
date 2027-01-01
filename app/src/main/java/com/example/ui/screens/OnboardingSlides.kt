@@ -58,6 +58,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.ui.components.BiciidArabicWordmark
 import com.example.ui.components.HandDrawnSignature
 import com.example.ui.components.LocalRasterImage
 import com.example.ui.components.StoreComingSoonRow
@@ -109,6 +110,10 @@ fun OnboardingSlidesScreen(
                         text = "Biciid",
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                         color = MaterialTheme.colorScheme.onBackground
+                    )
+                    BiciidArabicWordmark(
+                        height = 24.dp,
+                        tint = MaterialTheme.colorScheme.primary
                     )
                 }
 
@@ -277,11 +282,13 @@ private fun WelcomeSlide() {
             }
         }
 
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(
-                text = "بِعِيدْ",
-                style = calligraphicArabicStyle(sizeSp = 40f),
-                color = MaterialTheme.colorScheme.primary
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            BiciidArabicWordmark(
+                height = 54.dp,
+                tint = MaterialTheme.colorScheme.primary
             )
             Text(
                 text = "Ku soo dhawoow Biciid App",

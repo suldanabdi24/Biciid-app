@@ -68,6 +68,7 @@ import com.example.controller.TtsStatus
 import com.example.model.AccentPalette
 import com.example.model.ThemeMode
 import com.example.model.UserProgressState
+import com.example.ui.components.BiciidArabicWordmark
 import com.example.ui.components.HandDrawnSignature
 import com.example.ui.components.StoreComingSoonRow
 import com.example.ui.theme.AmberPrimaryLight
@@ -488,10 +489,9 @@ fun SettingsScreen(
                                     style = MaterialTheme.typography.titleLarge,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
-                                Text(
-                                    text = "بِعِيدْ",
-                                    style = calligraphicArabicStyle(sizeSp = 22f),
-                                    color = MaterialTheme.colorScheme.primary
+                                BiciidArabicWordmark(
+                                    height = 28.dp,
+                                    tint = MaterialTheme.colorScheme.primary
                                 )
                             }
                             Text(

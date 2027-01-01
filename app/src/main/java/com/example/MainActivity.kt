@@ -58,7 +58,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.ui.components.BiciidArabicWordmark
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -88,7 +90,6 @@ import com.example.ui.screens.SoundLabScreen
 import com.example.ui.screens.WordMatchGameScreen
 import com.example.ui.theme.BaroLiibiyaTheme
 import com.example.ui.theme.calligraphicArabicStyle
-import com.example.update.GitHubOtaUpdateHost
 import com.example.viewmodel.LearningViewModel
 
 object Routes {
@@ -167,7 +168,6 @@ class MainActivity : ComponentActivity() {
                 } else {
                     BiciidMainApp(viewModel = vm)
                 }
-                GitHubOtaUpdateHost()
             }
         }
     }
@@ -315,31 +315,34 @@ private fun BiciidMainApp(viewModel: LearningViewModel) {
                                         }
                                         Row(
                                             verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                                         ) {
                                             Text(
                                                 text = "Biciid",
                                                 style = MaterialTheme.typography.titleLarge,
-                                                color = MaterialTheme.colorScheme.onBackground
+                                                color = MaterialTheme.colorScheme.onBackground,
+                                                maxLines = 1
                                             )
-                                            Text(
-                                                text = "بِعِيدْ",
-                                                style = calligraphicArabicStyle(sizeSp = 21f),
-                                                color = MaterialTheme.colorScheme.primary
+                                            BiciidArabicWordmark(
+                                                height = 26.dp,
+                                                tint = MaterialTheme.colorScheme.primary
                                             )
                                         }
                                     }
 
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        modifier = Modifier.weight(1f, fill = false)
                                     ) {
                                         if (state.profile.name.isNotBlank()) {
                                             Text(
                                                 text = state.profile.name,
                                                 style = MaterialTheme.typography.labelLarge,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                maxLines = 1
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.padding(start = 8.dp)
                                             )
                                         }
                                         TopCornerProfileButton(

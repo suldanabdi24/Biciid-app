@@ -90,6 +90,7 @@ import androidx.core.content.ContextCompat
 import com.example.R
 import com.example.model.UserProfile
 import com.example.model.UserProgressState
+import com.example.ui.components.BiciidArabicWordmark
 import com.example.ui.components.LocalRasterImage
 import com.example.ui.components.ProfileAvatar
 import com.example.ui.theme.LocalBaroColors
@@ -221,10 +222,9 @@ fun ProfileOnboardingScreen(
             }
 
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
-                    text = "بِعِيدْ",
-                    style = calligraphicArabicStyle(sizeSp = 38f),
-                    color = MaterialTheme.colorScheme.primary
+                BiciidArabicWordmark(
+                    height = 48.dp,
+                    tint = MaterialTheme.colorScheme.primary
                 )
                 Text(
                     text = "Biciid • Ku soo dhawoow!",

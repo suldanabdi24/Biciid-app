@@ -62,6 +62,7 @@ import com.example.data.ProgressPreferences
 import com.example.model.PhraseEntry
 import com.example.model.UserProgressState
 import com.example.ui.components.DailyGoalRing
+import com.example.ui.components.BiciidArabicWordmark
 import com.example.ui.components.LocalRasterImage
 import com.example.ui.components.TtsWarningBanner
 import com.example.ui.theme.LocalBaroColors
@@ -169,10 +170,9 @@ fun HomeScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                Text(
-                                    text = "بِعِيدْ",
-                                    style = calligraphicArabicStyle(sizeSp = 32f),
-                                    color = Color.White
+                                BiciidArabicWordmark(
+                                    height = 38.dp,
+                                    tint = Color.White
                                 )
                                 Surface(
                                     shape = CircleShape,

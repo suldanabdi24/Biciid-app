@@ -112,27 +112,17 @@ Then pass the signing credentials via environment variables (matching `app/build
 
 ---
 
-## Automated GitHub Actions APK Builds
+## Continuous Integration (GitHub Actions)
 
-The workflow at `.github/workflows/build-apk.yml` automatically:
+The workflow at `.github/workflows/build-apk.yml` runs unit tests and builds **`app-debug.apk`** on every push to `main` or `master` (and on manual runs from the **Actions** tab), uploading it as a workflow artifact (`Biciid-APK`).
 
-1. Builds **`Biciid-debug.apk`** on every push to `main` or `master` (and on manual runs from the **Actions** tab).
-2. Uploads it as a downloadable **Artifact** (`Biciid-APK`, retained 90 days).
-3. Publishes it under **Releases → Biciid Latest APK**.
-
-To also build a **signed `Biciid-release.apk`** automatically in GitHub Actions, add these three secrets under **Settings → Secrets and variables → Actions**:
-
-- `RELEASE_KEYSTORE_BASE64`: Base64-encoded contents of your `my-upload-key.jks`
-- `STORE_PASSWORD`: Your keystore password
-- `KEY_PASSWORD`: Your `upload` key password
-
-Never commit `my-upload-key.jks` or passwords directly to the repository.
+**Distribution Policy:** Biciid does **not** include any Over-The-Air (OTA) update system, automatic update checks, in-app APK downloads, or GitHub Releases update integration. New APK versions are built and distributed manually by the developer and installed directly by users.
 
 ---
 
 ## Installing the APK on an Android Phone
 
-1. Download `app-debug.apk` (or `Biciid-debug.apk` / `Biciid-release.apk` from GitHub Releases) onto your Android phone.
+1. Download the manually distributed `Biciid` APK onto your Android phone.
 2. Open your **Files** app or browser **Downloads** list and tap the APK file.
 3. If prompted, allow **Install unknown apps** for your browser or file manager.
 4. Tap **Install**, then open **Biciid**.
@@ -142,6 +132,8 @@ Never commit `my-upload-key.jks` or passwords directly to the repository.
 
 ## Permissions Used
 
+- `INTERNET` / `ACCESS_NETWORK_STATE` — used solely for optional online Arabic speech playback when no local Arabic voice pack is installed (never used for OTA updates).
 - `ACCESS_COARSE_LOCATION` / `ACCESS_FINE_LOCATION` — optional runtime permission used during profile setup to display the learner's city/location label via Android `Geocoder`.
 - **No broad storage permissions** — profile picture selection uses the zero-permission Android Photo Picker (`PickVisualMedia`).
 - `<queries>` for `android.intent.action.TTS_SERVICE` — enables discovering on-device Arabic speech voices on Android 11+.
+

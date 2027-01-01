@@ -16,14 +16,8 @@ android {
     applicationId = "com.aistudio.baroliibiya.qtrpzm"
     minSdk = 24
     targetSdk = 37
-    versionCode = (project.findProperty("appVersionCode") as String?)?.toIntOrNull() ?: 1
-    versionName = (project.findProperty("appVersionName") as String?) ?: "1.0"
-
-    val githubRepoProp = (project.findProperty("githubRepository") as String?)
-      ?: System.getenv("GITHUB_REPOSITORY")
-      ?: ""
-    val safeGithubRepo = githubRepoProp.replace("\\", "").replace("\"", "").trim()
-    buildConfigField("String", "GITHUB_REPOSITORY", "\"$safeGithubRepo\"")
+    versionCode = 1
+    versionName = "1.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
