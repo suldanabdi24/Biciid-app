@@ -39,11 +39,11 @@ object CurriculumRepository {
         if (extras.isEmpty()) level else level.copy(lessons = (level.lessons + extras).sortedBy { it.order })
     }
 
-    val allLessons = levels.flatMap { it.lessons }
+    val allLessons by lazy { levels.flatMap { it.lessons } }
 
-    val allPhrases: List<PhraseEntry> = allLessons.flatMap { it.phrases }
+    val allPhrases: List<PhraseEntry> by lazy { allLessons.flatMap { it.phrases } }
 
-    val categories: List<String> = listOf("All") + allPhrases.map { it.category }.distinct().sorted()
+    val categories: List<String> by lazy { listOf("All") + allPhrases.map { it.category }.distinct().sorted() }
 
     fun getLevel(levelId: Int): LevelInfo? = levels.firstOrNull { it.id == levelId }
 

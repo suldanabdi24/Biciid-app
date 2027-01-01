@@ -1,22 +1,27 @@
 package com.example
 
+import android.os.Build
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Home
@@ -124,10 +129,23 @@ private val topLevelTabs = listOf(
     TopLevelTab(Routes.SETTINGS, R.string.nav_settings, Icons.Rounded.Settings, Icons.Outlined.Settings, "nav_settings")
 )
 
+private val topLevelTabRoutes: Set<String> = topLevelTabs.map { it.route }.toSet()
+
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            window.attributes = window.attributes.apply {
+                layoutInDisplayCutoutMode =
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                    } else {
+                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                    }
+            }
+        }
+        applyImmersiveStickyMode()
         setContent {
             val vm: LearningViewModel = viewModel()
             val progressState by vm.state.collectAsStateWithLifecycle()
@@ -139,7 +157,7 @@ class MainActivity : ComponentActivity() {
                 if (!progressState.profile.isOnboarded) {
                     Surface(
                         color = MaterialTheme.colorScheme.background,
-                        modifier = Modifier.fillMaxSize().statusBarsPadding()
+                        modifier = Modifier.fillMaxSize()
                     ) {
                         ProfileOnboardingScreen(
                             initialProfile = progressState.profile,
@@ -152,6 +170,26 @@ class MainActivity : ComponentActivity() {
                 GitHubOtaUpdateHost()
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        applyImmersiveStickyMode()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) {
+            applyImmersiveStickyMode()
+        }
+    }
+
+    private fun applyImmersiveStickyMode() {
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        val controller = WindowCompat.getInsetsController(window, window.decorView)
+        controller.systemBarsBehavior =
+            WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        controller.hide(WindowInsetsCompat.Type.systemBars())
     }
 }
 
@@ -176,7 +214,7 @@ private fun BiciidMainApp(viewModel: LearningViewModel) {
 
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
-    val showTopLevelNav = currentRoute in topLevelTabs.map { it.route }
+    val showTopLevelNav = currentRoute in topLevelTabRoutes
 
     fun navigateTab(route: String) {
         navController.navigate(route) {
@@ -193,11 +231,11 @@ private fun BiciidMainApp(viewModel: LearningViewModel) {
 
         Scaffold(
             containerColor = MaterialTheme.colorScheme.background,
-            contentWindowInsets = WindowInsets.safeDrawing,
+            contentWindowInsets = WindowInsets.displayCutout.union(WindowInsets.ime),
             snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
             bottomBar = {
                 if (showTopLevelNav && !useRail) {
-                    NavigationBar(windowInsets = WindowInsets.navigationBars) {
+                    NavigationBar(windowInsets = WindowInsets(0, 0, 0, 0)) {
                         topLevelTabs.forEach { tab ->
                             val selected = currentRoute == tab.route
                             NavigationBarItem(
@@ -223,7 +261,7 @@ private fun BiciidMainApp(viewModel: LearningViewModel) {
                     .padding(innerPadding)
             ) {
                 if (showTopLevelNav && useRail) {
-                    NavigationRail(modifier = Modifier.statusBarsPadding()) {
+                    NavigationRail {
                         topLevelTabs.forEach { tab ->
                             val selected = currentRoute == tab.route
                             NavigationRailItem(

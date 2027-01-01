@@ -35,6 +35,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -42,12 +43,16 @@ import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -89,27 +94,36 @@ fun LevelsScreen(
     var selectedTab by rememberSaveable { mutableIntStateOf(0) } // 0 = Casharro, 1 = Erayo
     var vocabLevelFilter by rememberSaveable { mutableIntStateOf(0) } // 0 = All
     var vocabQuery by rememberSaveable { mutableStateOf("") }
+    var visibleVocabCount by rememberSaveable { mutableIntStateOf(VOCAB_PAGE_SIZE) }
 
-    val allVocab = remember {
-        val seen = mutableSetOf<String>()
-        buildList {
-            CurriculumRepository.levels.forEach { level ->
-                level.lessons.forEach { lesson ->
-                    lesson.phrases.forEach { phrase ->
-                        phrase.tokens.forEach { token ->
-                            val dedupKey = "${level.id}|${token.arabic.trim()}"
-                            if (seen.add(dedupKey)) {
-                                add(
-                                    LevelVocabItem(
-                                        key = "vocab_${level.id}_${token.arabic}_${token.transliteration}",
-                                        levelId = level.id,
-                                        levelTitle = level.titleSomali,
-                                        arabic = token.arabic,
-                                        transliteration = token.transliteration,
-                                        somaliMeaning = token.somaliMeaning,
-                                        grammarNote = token.grammarNote
-                                    )
-                                )
+    LaunchedEffect(vocabLevelFilter, vocabQuery) {
+        visibleVocabCount = VOCAB_PAGE_SIZE
+    }
+
+    val allVocab by produceState(initialValue = emptyList<LevelVocabItem>(), selectedTab) {
+        if (selectedTab == 1 && value.isEmpty()) {
+            value = withContext(Dispatchers.Default) {
+                val seen = HashSet<String>(4096)
+                buildList {
+                    CurriculumRepository.levels.forEach { level ->
+                        level.lessons.forEach { lesson ->
+                            lesson.phrases.forEach { phrase ->
+                                phrase.tokens.forEach { token ->
+                                    val dedupKey = "${level.id}|${token.arabic.trim()}"
+                                    if (seen.add(dedupKey)) {
+                                        add(
+                                            LevelVocabItem(
+                                                key = "vocab_${level.id}_${token.arabic}_${token.transliteration}",
+                                                levelId = level.id,
+                                                levelTitle = level.titleSomali,
+                                                arabic = token.arabic,
+                                                transliteration = token.transliteration,
+                                                somaliMeaning = token.somaliMeaning,
+                                                grammarNote = token.grammarNote
+                                            )
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -118,18 +132,31 @@ fun LevelsScreen(
         }
     }
 
-    val filteredVocab = remember(allVocab, vocabLevelFilter, vocabQuery) {
-        val q = vocabQuery.trim().lowercase()
-        allVocab.filter { item ->
-            val matchLevel = vocabLevelFilter == 0 || item.levelId == vocabLevelFilter
-            val matchQuery = q.isEmpty() ||
-                item.arabic.contains(q) ||
-                item.transliteration.lowercase().contains(q) ||
-                item.somaliMeaning.lowercase().contains(q) ||
-                item.grammarNote.lowercase().contains(q)
-            matchLevel && matchQuery
+    val filteredVocab by produceState(
+        initialValue = emptyList<LevelVocabItem>(),
+        allVocab,
+        vocabLevelFilter,
+        vocabQuery
+    ) {
+        if (allVocab.isEmpty()) {
+            value = emptyList()
+            return@produceState
+        }
+        if (vocabQuery.isNotBlank()) delay(140L)
+        value = withContext(Dispatchers.Default) {
+            val q = vocabQuery.trim().lowercase()
+            allVocab.filter { item ->
+                val matchLevel = vocabLevelFilter == 0 || item.levelId == vocabLevelFilter
+                val matchQuery = q.isEmpty() ||
+                    item.arabic.contains(q) ||
+                    item.transliteration.lowercase().contains(q) ||
+                    item.somaliMeaning.lowercase().contains(q) ||
+                    item.grammarNote.lowercase().contains(q)
+                matchLevel && matchQuery
+            }
         }
     }
+    val visibleVocab = filteredVocab.take(visibleVocabCount)
 
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
@@ -153,7 +180,7 @@ fun LevelsScreen(
                                 color = MaterialTheme.colorScheme.onBackground
                             )
                             Text(
-                                text = "5 heer • ${CurriculumRepository.allLessons.size} cashar • ${allVocab.size} eray",
+                                text = "5 heer • ${CurriculumRepository.allLessons.size} cashar • ${CurriculumRepository.allPhrases.size} jumladood",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = baro.mutedText,
                                 modifier = Modifier.padding(top = 2.dp)
@@ -493,7 +520,7 @@ fun LevelsScreen(
                         }
                     }
                 } else {
-                    items(filteredVocab, key = { it.key }) { item ->
+                    items(visibleVocab, key = { it.key }, contentType = { "vocab_row" }) { item ->
                         val isSpeaking = speakingId == item.key
                         Surface(
                             shape = MaterialTheme.shapes.medium,
@@ -585,9 +612,24 @@ fun LevelsScreen(
                             }
                         }
                     }
+                    if (visibleVocabCount < filteredVocab.size) {
+                        item(key = "vocab_load_more") {
+                            OutlinedButton(
+                                onClick = { visibleVocabCount += VOCAB_PAGE_SIZE },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("vocab_load_more_button")
+                            ) {
+                                val remaining = filteredVocab.size - visibleVocabCount
+                                Text("Muuji ${remaining.coerceAtMost(VOCAB_PAGE_SIZE)} eray kale ($remaining oo haray)")
+                            }
+                        }
+                    }
                     item { Spacer(Modifier.height(8.dp)) }
                 }
             }
         }
     }
 }
+
+private const val VOCAB_PAGE_SIZE = 60

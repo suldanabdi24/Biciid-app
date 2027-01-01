@@ -272,8 +272,10 @@ fun ProfileOnboardingScreen(
                         if (avatarPath.isNotBlank() && File(avatarPath).exists()) {
                             OutlinedButton(
                                 onClick = {
-                                    val bmp = BitmapFactory.decodeFile(avatarPath)
-                                    if (bmp != null) pendingCropBitmap = bmp
+                                    scope.launch {
+                                        val bmp = ProfileImageHelper.loadExistingAvatarForCrop(avatarPath)
+                                        if (bmp != null) pendingCropBitmap = bmp
+                                    }
                                 },
                                 modifier = Modifier.testTag("onboarding_crop_photo_button")
                             ) {
@@ -555,8 +557,10 @@ fun ProfileEditSheet(
                 if (avatarPath.isNotBlank() && File(avatarPath).exists()) {
                     OutlinedButton(
                         onClick = {
-                            val bmp = BitmapFactory.decodeFile(avatarPath)
-                            if (bmp != null) pendingCropBitmap = bmp
+                            scope.launch {
+                                val bmp = ProfileImageHelper.loadExistingAvatarForCrop(avatarPath)
+                                if (bmp != null) pendingCropBitmap = bmp
+                            }
                         },
                         modifier = Modifier.testTag("profile_sheet_crop_photo")
                     ) {

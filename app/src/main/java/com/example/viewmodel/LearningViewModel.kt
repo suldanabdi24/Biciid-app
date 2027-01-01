@@ -2,6 +2,7 @@ package com.example.viewmodel
 
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
 import com.example.controller.TtsController
 import com.example.controller.TtsStatus
 import com.example.data.CurriculumRepository
@@ -15,16 +16,25 @@ import com.example.model.ThemeMode
 import com.example.model.UserPreferences
 import com.example.model.UserProfile
 import com.example.model.UserProgressState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import java.util.UUID
 
 class LearningViewModel(application: Application) : AndroidViewModel(application) {
 
     private val prefs = ProgressPreferences(application.applicationContext)
     private val ttsController = TtsController(application.applicationContext)
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val saveDispatcher = Dispatchers.IO.limitedParallelism(1)
+    private var pendingSaveJob: Job? = null
 
     private val _state = MutableStateFlow(prefs.load())
     val state: StateFlow<UserProgressState> = _state.asStateFlow()
@@ -102,18 +112,16 @@ class LearningViewModel(application: Application) : AndroidViewModel(application
         slowMode: Boolean = false
     ) {
         val prefsVal = _state.value.preferences
-        val started = ttsController.speak(
+        ttsController.speak(
             text = arabicText,
             utteranceKey = utteranceKey,
             speechRate = prefsVal.ttsSpeechRate,
             pitch = prefsVal.ttsPitch,
-            slowMode = slowMode
+            slowMode = slowMode,
+            onErrorMessage = { message ->
+                _snackbarMessage.value = message
+            }
         )
-        if (!started && ttsStatus.value == TtsStatus.MISSING_ARABIC_VOICE) {
-            _snackbarMessage.value = "Codka Carabiga kuma jiro qalabkan — isticmaal hagaha dhawaaqa Soomaaliga."
-        } else if (!started && ttsStatus.value == TtsStatus.ERROR) {
-            _snackbarMessage.value = "Mashiinka codku hadda lama heli karo."
-        }
     }
 
     fun testVoice() {
@@ -241,13 +249,14 @@ class LearningViewModel(application: Application) : AndroidViewModel(application
     fun setShowTransliteration(show: Boolean) = updatePrefs { it.copy(showTransliteration = show) }
     fun setShowSomaliTranslation(show: Boolean) = updatePrefs { it.copy(showSomaliTranslation = show) }
     fun setShowTeacherNotes(show: Boolean) = updatePrefs { it.copy(showTeacherNotes = show) }
-    fun setArabicTextScale(scale: Float) = updatePrefs { it.copy(arabicTextScale = scale.coerceIn(0.85f, 1.4f)) }
-    fun setTtsSpeechRate(rate: Float) = updatePrefs { it.copy(ttsSpeechRate = rate.coerceIn(0.55f, 1.3f)) }
-    fun setTtsPitch(pitch: Float) = updatePrefs { it.copy(ttsPitch = pitch.coerceIn(0.75f, 1.25f)) }
+    fun setArabicTextScale(scale: Float) = updatePrefs(debounced = true) { it.copy(arabicTextScale = scale.coerceIn(0.85f, 1.4f)) }
+    fun setTtsSpeechRate(rate: Float) = updatePrefs(debounced = true) { it.copy(ttsSpeechRate = rate.coerceIn(0.55f, 1.3f)) }
+    fun setTtsPitch(pitch: Float) = updatePrefs(debounced = true) { it.copy(ttsPitch = pitch.coerceIn(0.75f, 1.25f)) }
     fun setDailyGoal(goal: Int) = updatePrefs { it.copy(dailyGoalPhrases = goal) }
     fun setFreeExplore(enabled: Boolean) = updatePrefs { it.copy(freeExploreUnlocked = enabled) }
 
     fun resetProgress() {
+        pendingSaveJob?.cancel()
         val current = _state.value
         _state.value = prefs.resetProgressKeepingPreferencesAndProfile(
             currentPrefs = current.preferences,
@@ -256,8 +265,11 @@ class LearningViewModel(application: Application) : AndroidViewModel(application
         _snackbarMessage.value = "Horumarka waa la nadiifiyay — bilow cusub oo wacan!"
     }
 
-    private fun updatePrefs(transform: (UserPreferences) -> UserPreferences) {
-        updateAndSave { current ->
+    private fun updatePrefs(
+        debounced: Boolean = false,
+        transform: (UserPreferences) -> UserPreferences
+    ) {
+        updateAndSave(debounced = debounced) { current ->
             current.copy(preferences = transform(current.preferences))
         }
     }
@@ -281,15 +293,29 @@ class LearningViewModel(application: Application) : AndroidViewModel(application
         )
     }
 
-    private fun updateAndSave(transform: (UserProgressState) -> UserProgressState) {
+    private fun updateAndSave(
+        debounced: Boolean = false,
+        transform: (UserProgressState) -> UserProgressState
+    ) {
+        var snapshot: UserProgressState? = null
         _state.update { current ->
             val updated = transform(current)
-            prefs.save(updated)
+            snapshot = updated
             updated
+        }
+        val toPersist = snapshot ?: return
+        pendingSaveJob?.cancel()
+        pendingSaveJob = viewModelScope.launch(saveDispatcher) {
+            if (debounced) delay(120L)
+            prefs.save(toPersist)
         }
     }
 
     override fun onCleared() {
+        if (pendingSaveJob?.isActive == true) {
+            pendingSaveJob?.cancel()
+            prefs.save(_state.value)
+        }
         ttsController.shutdown()
         super.onCleared()
     }

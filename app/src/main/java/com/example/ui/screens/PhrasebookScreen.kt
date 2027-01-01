@@ -22,15 +22,21 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -59,21 +65,37 @@ fun PhrasebookScreen(
     var query by rememberSaveable { mutableStateOf("") }
     var selectedCategory by rememberSaveable { mutableStateOf("All") }
     var savedOnly by rememberSaveable { mutableStateOf(false) }
+    var visibleCount by rememberSaveable { mutableIntStateOf(PHRASE_PAGE_SIZE) }
 
-    val results = remember(query, selectedCategory, savedOnly, state.bookmarkedPhraseIds) {
-        val q = query.trim().lowercase()
-        CurriculumRepository.allPhrases.filter { phrase ->
-            val matchesSaved = !savedOnly || phrase.id in state.bookmarkedPhraseIds
-            val matchesCat = selectedCategory == "All" || phrase.category == selectedCategory
-            val matchesQuery = q.isEmpty() ||
-                phrase.arabicPlain.contains(q) ||
-                phrase.arabicTashkeel.contains(q) ||
-                phrase.transliteration.lowercase().contains(q) ||
-                phrase.somali.lowercase().contains(q) ||
-                phrase.category.lowercase().contains(q)
-            matchesSaved && matchesCat && matchesQuery
+    LaunchedEffect(query, selectedCategory, savedOnly) {
+        visibleCount = PHRASE_PAGE_SIZE
+    }
+
+    val activeBookmarks = if (savedOnly) state.bookmarkedPhraseIds else emptySet()
+    val results by produceState(
+        initialValue = emptyList<PhraseEntry>(),
+        query,
+        selectedCategory,
+        savedOnly,
+        activeBookmarks
+    ) {
+        if (query.isNotBlank()) delay(140L)
+        value = withContext(Dispatchers.Default) {
+            val q = query.trim().lowercase()
+            CurriculumRepository.allPhrases.filter { phrase ->
+                val matchesSaved = !savedOnly || phrase.id in activeBookmarks
+                val matchesCat = selectedCategory == "All" || phrase.category == selectedCategory
+                val matchesQuery = q.isEmpty() ||
+                    phrase.arabicPlain.contains(q) ||
+                    phrase.arabicTashkeel.contains(q) ||
+                    phrase.transliteration.lowercase().contains(q) ||
+                    phrase.somali.lowercase().contains(q) ||
+                    phrase.category.lowercase().contains(q)
+                matchesSaved && matchesCat && matchesQuery
+            }
         }
     }
+    val visibleResults = results.take(visibleCount)
 
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
@@ -200,7 +222,7 @@ fun PhrasebookScreen(
                     }
                 }
             } else {
-                items(results, key = { it.id }) { phrase ->
+                items(visibleResults, key = { it.id }, contentType = { "phrase_card" }) { phrase ->
                     val speechKey = "dict_${phrase.id}"
                     PhraseCard(
                         phrase = phrase,
@@ -217,7 +239,22 @@ fun PhrasebookScreen(
                         onSaveToNote = { onSaveToNote(phrase) }
                     )
                 }
+                if (visibleCount < results.size) {
+                    item(key = "phrasebook_load_more") {
+                        val remaining = results.size - visibleCount
+                        OutlinedButton(
+                            onClick = { visibleCount += PHRASE_PAGE_SIZE },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("phrasebook_load_more_button")
+                        ) {
+                            Text("Muuji ${remaining.coerceAtMost(PHRASE_PAGE_SIZE)} jumladood kale ($remaining oo haray)")
+                        }
+                    }
+                }
             }
         }
     }
 }
+
+private const val PHRASE_PAGE_SIZE = 40

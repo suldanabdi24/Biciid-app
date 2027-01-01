@@ -22,22 +22,34 @@ internal object LocalCryptoHelper {
     private const val IV_LENGTH_BYTES = 12
     private const val TAG_BITS = 128
 
-    private fun getOrCreateKey(): SecretKey? = runCatching {
-        val keyStore = KeyStore.getInstance(KEYSTORE_PROVIDER).apply { load(null) }
-        (keyStore.getKey(KEY_ALIAS, null) as? SecretKey) ?: run {
-            val keyGenerator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, KEYSTORE_PROVIDER)
-            val spec = KeyGenParameterSpec.Builder(
-                KEY_ALIAS,
-                KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
-            )
-                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-                .setKeySize(256)
-                .build()
-            keyGenerator.init(spec)
-            keyGenerator.generateKey()
+    @Volatile
+    private var cachedKey: SecretKey? = null
+    private val keyLock = Any()
+
+    private fun getOrCreateKey(): SecretKey? {
+        cachedKey?.let { return it }
+        return synchronized(keyLock) {
+            cachedKey?.let { return@synchronized it }
+            runCatching {
+                val keyStore = KeyStore.getInstance(KEYSTORE_PROVIDER).apply { load(null) }
+                val key = (keyStore.getKey(KEY_ALIAS, null) as? SecretKey) ?: run {
+                    val keyGenerator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, KEYSTORE_PROVIDER)
+                    val spec = KeyGenParameterSpec.Builder(
+                        KEY_ALIAS,
+                        KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
+                    )
+                        .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                        .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                        .setKeySize(256)
+                        .build()
+                    keyGenerator.init(spec)
+                    keyGenerator.generateKey()
+                }
+                cachedKey = key
+                key
+            }.getOrNull()
         }
-    }.getOrNull()
+    }
 
     fun encrypt(plainText: String): String {
         if (plainText.isEmpty()) return ""

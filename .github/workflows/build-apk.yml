@@ -112,9 +112,18 @@ jobs:
         if: steps.signing_check.outputs.enabled == 'true'
         env:
           RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
         run: |
-          printf '%s' "$RELEASE_KEYSTORE_BASE64" | tr -d '\r\n ' | base64 --decode > my-upload-key.jks
-          test -s my-upload-key.jks
+          printf '%s' "$RELEASE_KEYSTORE_BASE64" | tr -d '\r\n\t ' | base64 --decode > my-upload-key.jks
+          if [ ! -s my-upload-key.jks ]; then
+            echo "::error::Decoded keystore is empty. Re-check RELEASE_KEYSTORE_BASE64."
+            exit 1
+          fi
+          if ! keytool -list -keystore my-upload-key.jks -storepass "$STORE_PASSWORD" -alias upload >/dev/null 2>&1; then
+            echo "::error::Keystore verification failed. Check that STORE_PASSWORD is correct and the key alias is 'upload' (required by app/build.gradle.kts)."
+            exit 1
+          fi
+          echo "Release keystore decoded and alias 'upload' verified."
 
       - name: Build signed Release APK
         if: steps.signing_check.outputs.enabled == 'true'

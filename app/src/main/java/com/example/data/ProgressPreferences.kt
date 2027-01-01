@@ -18,6 +18,12 @@ class ProgressPreferences(context: Context) {
     private val prefs: SharedPreferences =
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
+    @Volatile private var lastProfileName: String? = null
+    @Volatile private var lastProfileAge: String? = null
+    @Volatile private var lastProfileAvatarPath: String? = null
+    @Volatile private var lastProfileLocation: String? = null
+    @Volatile private var lastEncodedNotes: String? = null
+
     fun load(): UserProgressState {
         val completedLessons = prefs.getStringSet(KEY_COMPLETED_LESSONS, emptySet())?.toSet() ?: emptySet()
         val completedDialogues = prefs.getStringSet(KEY_COMPLETED_DIALOGUES, emptySet())?.toSet() ?: emptySet()
@@ -56,7 +62,14 @@ class ProgressPreferences(context: Context) {
             isOnboarded = prefs.getBoolean(KEY_PROFILE_ONBOARDED, false)
         )
 
-        val customNotes = decodeNotes(LocalCryptoHelper.decrypt(prefs.getString(KEY_CUSTOM_NOTES, "") ?: ""))
+        val rawNotes = LocalCryptoHelper.decrypt(prefs.getString(KEY_CUSTOM_NOTES, "") ?: "")
+        val customNotes = decodeNotes(rawNotes)
+
+        lastProfileName = profile.name
+        lastProfileAge = profile.age
+        lastProfileAvatarPath = profile.avatarPath
+        lastProfileLocation = profile.locationLabel
+        lastEncodedNotes = encodeNotes(customNotes)
 
         val today = currentEpochDay()
         val lastDay = prefs.getLong(KEY_LAST_DAY, -1L)
@@ -86,7 +99,7 @@ class ProgressPreferences(context: Context) {
     }
 
     fun save(state: UserProgressState) {
-        prefs.edit()
+        val editor = prefs.edit()
             .putStringSet(KEY_COMPLETED_LESSONS, state.completedLessonIds)
             .putStringSet(KEY_COMPLETED_DIALOGUES, state.completedDialogueIds)
             .putStringSet(KEY_BOOKMARKS, state.bookmarkedPhraseIds)
@@ -108,14 +121,32 @@ class ProgressPreferences(context: Context) {
             .putFloat(KEY_TTS_PITCH, state.preferences.ttsPitch)
             .putInt(KEY_DAILY_GOAL, state.preferences.dailyGoalPhrases)
             .putBoolean(KEY_FREE_EXPLORE, state.preferences.freeExploreUnlocked)
-            .putString(KEY_PROFILE_NAME, LocalCryptoHelper.encrypt(state.profile.name))
-            .putString(KEY_PROFILE_AGE, LocalCryptoHelper.encrypt(state.profile.age))
-            .putString(KEY_PROFILE_AVATAR_PATH, LocalCryptoHelper.encrypt(state.profile.avatarPath))
             .putLong(KEY_PROFILE_AVATAR_VERSION, state.profile.avatarVersion)
-            .putString(KEY_PROFILE_LOCATION, LocalCryptoHelper.encrypt(state.profile.locationLabel))
             .putBoolean(KEY_PROFILE_ONBOARDED, state.profile.isOnboarded)
-            .putString(KEY_CUSTOM_NOTES, LocalCryptoHelper.encrypt(encodeNotes(state.customNotes)))
-            .apply()
+
+        if (state.profile.name != lastProfileName) {
+            editor.putString(KEY_PROFILE_NAME, LocalCryptoHelper.encrypt(state.profile.name))
+            lastProfileName = state.profile.name
+        }
+        if (state.profile.age != lastProfileAge) {
+            editor.putString(KEY_PROFILE_AGE, LocalCryptoHelper.encrypt(state.profile.age))
+            lastProfileAge = state.profile.age
+        }
+        if (state.profile.avatarPath != lastProfileAvatarPath) {
+            editor.putString(KEY_PROFILE_AVATAR_PATH, LocalCryptoHelper.encrypt(state.profile.avatarPath))
+            lastProfileAvatarPath = state.profile.avatarPath
+        }
+        if (state.profile.locationLabel != lastProfileLocation) {
+            editor.putString(KEY_PROFILE_LOCATION, LocalCryptoHelper.encrypt(state.profile.locationLabel))
+            lastProfileLocation = state.profile.locationLabel
+        }
+        val encodedNotes = encodeNotes(state.customNotes)
+        if (encodedNotes != lastEncodedNotes) {
+            editor.putString(KEY_CUSTOM_NOTES, LocalCryptoHelper.encrypt(encodedNotes))
+            lastEncodedNotes = encodedNotes
+        }
+
+        editor.apply()
     }
 
     fun resetProgressKeepingPreferencesAndProfile(

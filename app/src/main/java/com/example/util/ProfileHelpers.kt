@@ -46,10 +46,33 @@ object ProfileImageHelper {
             val rotation = readExifRotation(context, uri)
             if (rotation != 0f) {
                 val matrix = Matrix().apply { postRotate(rotation) }
-                Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, matrix, true)
+                val rotated = Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, matrix, true)
+                if (rotated != decoded) decoded.recycle()
+                rotated
             } else {
                 decoded
             }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /**
+     * Loads the saved local avatar on a background thread with safe memory bounds for re-cropping.
+     */
+    suspend fun loadExistingAvatarForCrop(path: String): Bitmap? = withContext(Dispatchers.IO) {
+        try {
+            val file = File(path)
+            if (!file.isFile || file.length() <= 0L) return@withContext null
+            val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(file.absolutePath, boundsOpts)
+            var sampleSize = 1
+            val maxRaw = max(boundsOpts.outWidth, boundsOpts.outHeight)
+            while (maxRaw / sampleSize > 1024) {
+                sampleSize *= 2
+            }
+            val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+            BitmapFactory.decodeFile(file.absolutePath, decodeOpts)
         } catch (_: Exception) {
             null
         }
@@ -72,8 +95,8 @@ object ProfileImageHelper {
     }
 
     /**
-     * Renders the exact visible square region inside the crop circle onto a 512x512 JPEG
-     * inside internal app storage (never expires, 100% offline).
+     * Renders the exact visible square region inside the crop circle onto a crisp 512x512 JPEG
+     * inside internal app storage using an atomic rename so the file is never half-written.
      */
     suspend fun saveCroppedAvatar(
         context: Context,
@@ -83,13 +106,13 @@ object ProfileImageHelper {
         offsetX: Float,
         offsetY: Float
     ): String? = withContext(Dispatchers.IO) {
+        val outSize = 512
+        val output = Bitmap.createBitmap(outSize, outSize, Bitmap.Config.ARGB_8888)
         try {
-            val outSize = 512
-            val output = Bitmap.createBitmap(outSize, outSize, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(output)
             val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
 
-            // Match Compose base Fit-Center/Cover math: scale so shortest side fills cropBoxPx
+            // Match Compose base Cover math: scale so shortest side fills cropBoxPx
             val minDim = source.width.coerceAtMost(source.height).toFloat().coerceAtLeast(1f)
             val baseScale = cropBoxPx / minDim
             val totalScale = baseScale * scale
@@ -105,13 +128,21 @@ object ProfileImageHelper {
             }
             canvas.drawBitmap(source, matrix, paint)
 
+            val tmpFile = File(context.filesDir, "profile_avatar.jpg.tmp")
             val outFile = File(context.filesDir, "profile_avatar.jpg")
-            FileOutputStream(outFile).use { fos ->
-                output.compress(Bitmap.CompressFormat.JPEG, 92, fos)
+            FileOutputStream(tmpFile).use { fos ->
+                output.compress(Bitmap.CompressFormat.JPEG, 90, fos)
+                fos.flush()
+            }
+            if (!tmpFile.renameTo(outFile)) {
+                tmpFile.copyTo(outFile, overwrite = true)
+                tmpFile.delete()
             }
             outFile.absolutePath
         } catch (_: Exception) {
             null
+        } finally {
+            output.recycle()
         }
     }
 }
