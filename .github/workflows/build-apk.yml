@@ -56,14 +56,51 @@ jobs:
       - name: Build Debug APK
         run: ./gradlew :app:assembleDebug --no-daemon
 
-      - name: Prepare named APK
+      - name: Prepare named Debug APK
         run: cp app/build/outputs/apk/debug/app-debug.apk Biciid-debug.apk
 
-      - name: Upload APK artifact
+      - name: Check for Release Signing Secrets
+        id: release_secrets
+        env:
+          HAS_KEYSTORE: ${{ secrets.RELEASE_KEYSTORE_BASE64 != '' }}
+          HAS_STORE_PASS: ${{ secrets.STORE_PASSWORD != '' }}
+          HAS_KEY_PASS: ${{ secrets.KEY_PASSWORD != '' }}
+        run: |
+          if [ "$HAS_KEYSTORE" = "true" ] && [ "$HAS_STORE_PASS" = "true" ] && [ "$HAS_KEY_PASS" = "true" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Decode Release Keystore
+        if: steps.release_secrets.outputs.enabled == 'true'
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+        run: |
+          printf '%s' "$RELEASE_KEYSTORE_BASE64" | tr -d '\r\n ' | base64 --decode > my-upload-key.jks
+
+      - name: Build Signed Release APK
+        if: steps.release_secrets.outputs.enabled == 'true'
+        env:
+          KEYSTORE_PATH: ${{ github.workspace }}/my-upload-key.jks
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          ./gradlew :app:assembleRelease --no-daemon
+          cp app/build/outputs/apk/release/app-release.apk Biciid-release.apk
+
+      - name: Clean up Release Keystore
+        if: always() && steps.release_secrets.outputs.enabled == 'true'
+        run: rm -f my-upload-key.jks
+
+      - name: Upload APK artifacts
         uses: actions/upload-artifact@v4
         with:
           name: Biciid-APK
-          path: Biciid-debug.apk
+          path: |
+            Biciid-debug.apk
+            Biciid-release.apk
+          if-no-files-found: warn
           retention-days: 90
 
       - name: Publish Latest APK Release
@@ -73,7 +110,11 @@ jobs:
           tag_name: latest
           name: Biciid Latest APK
           body: |
-            Automated debug APK build for **Biciid** (Tripoli & Western Libyan Arabic for Somali speakers).
-            Download **Biciid-debug.apk** below and install it on your Android device.
-          files: Biciid-debug.apk
+            Automated Android APK build for **Biciid** (Tripoli & Western Libyan Arabic for Somali speakers).
+            - Download **Biciid-debug.apk** below and install it on your Android device.
+            - If release signing secrets are configured, **Biciid-release.apk** is also attached.
+          files: |
+            Biciid-debug.apk
+            Biciid-release.apk
+          fail_on_unmatched_files: false
           make_latest: true
